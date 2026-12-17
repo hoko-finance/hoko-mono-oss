@@ -1,0 +1,214 @@
+# Builds the two Docker images of the self-hosted stack (docker/) and
+# publishes them to GitHub Container Registry:
+#
+#   ghcr.io/<owner>/hoko-mono-oss-server    api / engine / migrate, live or
+#                                           paper (HOKO_PAPER, set by compose)
+#   ghcr.io/<owner>/hoko-mono-oss-gateway   nginx + the web app
+#
+# One pair serves every HOKO_SERVICES (live / paper / both): what runs is
+# decided by the environment at start, nothing is baked in per setting.
+#
+# Both for linux/amd64 and linux/arm64, each built natively on its own runner
+# (no QEMU: the web build under emulation is many times slower and runs out of
+# memory), pushed by digest, then joined into one multi-arch tag per image.
+#
+# Tags (always the same set on both images: they belong together):
+#   push to main    edge, sha-<7 chars>
+#   tag vX.Y.Z      X.Y.Z, X.Y, latest
+# Until the first vX.Y.Z tag exists, pushes to main also move `latest`, so
+# the default in docker/compose.release.yml has something to pull from day
+# one.
+#
+# A tag also creates the GitHub Release with the files for running the
+# prebuilt images (docker-compose.yml, env.example).
+#
+# Only GITHUB_TOKEN is used. After the very first run, make both packages
+# public once (package settings -> Change visibility) and link them to this
+# repository: new packages start private even when the repository is public.
+name: images
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build ${{ matrix.image }} (${{ matrix.arch }})
+    strategy:
+      fail-fast: true
+      matrix:
+        image: [server, gateway]
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image name
+        id: name
+        run: |
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "image=ghcr.io/$owner/hoko-mono-oss-${{ matrix.image }}" >> "$GITHUB_OUTPUT"
+          # The upstream commit this export came from (OSS_EXPORT.json)
+          echo "upstream=$(jq -r '.source // "unknown"' OSS_EXPORT.json 2>/dev/null || echo unknown)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ${{ steps.name.outputs.image }}
+          labels: |
+            org.opencontainers.image.title=hoko-mono-oss-${{ matrix.image }}
+            org.opencontainers.image.licenses=Elastic-2.0
+            io.hoko.upstream=${{ steps.name.outputs.upstream }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        id: build
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: ${{ matrix.image }}
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ steps.name.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
+
+      - name: Record digest
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          digest='${{ steps.build.outputs.digest }}'
+          touch "$RUNNER_TEMP/digests/${digest#sha256:}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: publish ${{ matrix.image }}
+    needs: build
+    strategy:
+      matrix:
+        image: [server, gateway]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Image name, and whether latest follows main
+        id: name
+        run: |
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "image=ghcr.io/$owner/hoko-mono-oss-${{ matrix.image }}" >> "$GITHUB_OUTPUT"
+          if [ -z "$(git tag --list 'v*.*.*')" ]; then
+            echo 'latest_on_main=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'latest_on_main=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-${{ matrix.image }}-*
+          merge-multiple: true
+
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ${{ steps.name.outputs.image }}
+          tags: |
+            type=raw,value=edge,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=short
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && steps.name.outputs.latest_on_main == 'true') }}
+          flavor: |
+            latest=false
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Join the architectures under the tags
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          # Index annotations: what the package page on GitHub shows for a
+          # multi-arch image (it does not read the per-platform labels)
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            --annotation "index:org.opencontainers.image.source=$REPO_URL" \
+            --annotation "index:org.opencontainers.image.licenses=Elastic-2.0" \
+            --annotation "index:org.opencontainers.image.description=Hoko Terminal ${{ matrix.image }} image" \
+            $(printf "$IMAGE@sha256:%s " *)
+
+      - name: Check
+        run: |
+          tag=$(jq -r '.tags[0]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          docker buildx imagetools inspect "$tag" | tee /dev/stderr |
+            grep -q 'linux/amd64'
+          docker buildx imagetools inspect "$tag" | grep -q 'linux/arm64'
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: merge
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create the release with the run-from-images files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/assets"
+          # Asset names are what README's download commands use. No leading
+          # dot: GitHub renames such an asset (.env.example became
+          # default.env.example on v0.5.0, and the README link 404ed)
+          # The release compose sits next to the from-source one in docker/;
+          # downloaded, it is the only compose file in its directory, so it
+          # gets the default name and a plain `docker compose up -d` finds it
+          cp docker/compose.release.yml "$RUNNER_TEMP/assets/docker-compose.yml"
+          cp docker/.env.example "$RUNNER_TEMP/assets/env.example"
+          assets=("$RUNNER_TEMP/assets/docker-compose.yml" "$RUNNER_TEMP/assets/env.example")
+          # Re-runnable: a release that already exists gets its assets replaced
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber "${assets[@]}"
+          else
+            gh release create "$TAG" --verify-tag --generate-notes "${assets[@]}"
+          fi

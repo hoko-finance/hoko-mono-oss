@@ -1,0 +1,14 @@
+{
+  // Separate compilation unit for the Service Worker (src/sw.ts).
+  // There's only one reason it's split from the main tsconfig: the worker
+  // global has no DOM, and TS's WebWorker and DOM libs share many same-named
+  // declarations; mixed together they fill the screen with "Duplicate
+  // identifier". sw.ts may only import modules without DOM dependencies
+  // (currently lib/notification-payload.ts).
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "WebWorker"],
+    "types": ["vite/client"]
+  },
+  "include": ["src/sw.ts", "src/lib/notification-payload.ts"]
+}

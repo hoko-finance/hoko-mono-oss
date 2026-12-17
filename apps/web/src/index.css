@@ -1,0 +1,1418 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./fonts.css";
+
+/* Scan the workspace's shared UI package */
+@source "../../../packages/ui/src";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Hoko "Terminal Pro" design tokens
+ * Source: internal design handoff package design_handoff_hoko_ui + artboards
+ * 2a (Dark) / 2d (Light)
+ */
+:root {
+  /* Light theme */
+  --background: #f4f6f8;
+  --foreground: #17212b;
+  --card: #ffffff;
+  --card-foreground: #17212b;
+  --popover: #ffffff;
+  --popover-foreground: #17212b;
+  --primary: #0b8591;
+  --primary-foreground: #ffffff;
+  --secondary: #edf1f4;
+  --secondary-foreground: #17212b;
+  --muted: #edf1f4;
+  --muted-foreground: #4b5865;
+  --accent: #e6f4f6;
+  --accent-foreground: #0b7b87;
+  --destructive: #d93a41;
+  --border: #e2e8ed;
+  --input: #e2e8ed;
+  --ring: #0b8591;
+  --radius: 0.5rem;
+
+  /* Hoko semantic colors */
+  /*
+   * The three text tiers follow the dark theme's basis (see the comment in
+   * .dark); on white cards: foreground ≈16:1, muted-foreground ≈7.3:1,
+   * faint ≈5.1:1. The original faint #8794a0 was only 3.1:1.
+   *
+   * Up/down, primary and warning colors are also "used as text" on light
+   * backgrounds (PnL numbers, links, hints); the artboard values were only
+   * 2.9–3.9:1 on white (up color 3.1), so they were all darkened one step to
+   * ≈4.4–5:1; they're also button backgrounds, so white text on them gets
+   * clearer too. These colors in the dark theme are unaffected.
+   */
+  --faint: #626f7c;
+  /*
+   * Fixed semantic pair: success (connected / done / OK) and destructive
+   * (error / cancel / delete / close, see --destructive above). They never
+   * follow the user's up / down color setting — an error must stay red under
+   * red-up. They're also the theme's own up / down pair: --up / --down below
+   * default to them, and the setting overrides only --up* / --down*
+   * (lib/chart-up-down.ts upDownStyleVars, inline on <html>)
+   */
+  --success: #0c8a5f;
+  --success-foreground: #ffffff;
+  --success-muted: #e9f7f1;
+  --destructive-foreground: #ffffff;
+  --destructive-muted: #fdecec;
+  --destructive-text: var(--destructive);
+  --up: var(--success);
+  --up-foreground: var(--success-foreground);
+  --up-muted: var(--success-muted);
+  --up-text: var(--up);
+  --down: var(--destructive);
+  --down-foreground: var(--destructive-foreground);
+  --down-muted: var(--destructive-muted);
+  --down-text: var(--destructive-text);
+  --warning: #b45309;
+  --accent-border: #0b8591;
+  --surface: #edf1f4;
+}
+
+.dark {
+  /* Dark theme (default, Terminal Pro) */
+  /*
+   * Three background layers spread apart (2026-10-17): the page background
+   * #0c1014 stays (theme-color / manifest / icons are all based on it), cards
+   * and the secondary background each go up one step. The old card #131a21
+   * was nearly flush with the page background, making the page dull with
+   * blocks separable only by borders; after brightening, text contrast was
+   * recomputed against the new card, and faint is ≥4.5 on --secondary too.
+   */
+  --background: #0c1014;
+  --foreground: #e3e9ef;
+  --card: #161d26;
+  --card-foreground: #e3e9ef;
+  --popover: #161d26;
+  --popover-foreground: #e3e9ef;
+  --primary: #3dc2ce;
+  --primary-foreground: #0c1014;
+  --secondary: #1e2731;
+  --secondary-foreground: #e3e9ef;
+  --muted: #1e2731;
+  --muted-foreground: #a3aebb;
+  --accent: #10262b;
+  --accent-foreground: #3dc2ce;
+  --destructive: #f6465d;
+  --border: #283240;
+  --input: #2f3a47;
+  --ring: #3dc2ce;
+
+  /*
+   * The three text tiers are set by "contrast on --card", not by artboard
+   * picks (2026-10-17 user report: text hard to read in dark mode):
+   * foreground ≈14:1, muted-foreground ≈7.5:1, faint ≈5.3:1 — faint must
+   * pass WCAG AA's 4.5:1 too. faint used to be #5c6b7a, only 3.2:1 on the
+   * (then) card and 2.9:1 on --secondary, while it's used in 400+ places
+   * site-wide, mostly 10–11px table headers / subtitles / units; at small
+   * sizes that contrast is basically "visible but unreadable".
+   * When adjusting colors again, check contrast first and don't let faint
+   * drop below 4.5; keep the three tiers distinct too, don't flatten them.
+   * foreground is slightly dimmer than the artboard's #e6edf3: pure bright
+   * text on a near-black background halos, more tiring for long screen
+   * watching.
+   */
+  --faint: #8592a0;
+  /* The fixed success / destructive pair; --up* / --down* follow (:root) */
+  --success: #2ebd85;
+  --success-foreground: #06130e;
+  --success-muted: #0f2a22;
+  --destructive-foreground: #ffffff;
+  --destructive-muted: #2a1418;
+  /*
+   * The down color is brightened separately when used as text: #f6465d is
+   * only 4.3:1 on --secondary, and order book ask text also sits on red depth
+   * bars. Only text changes (via @theme's --text-color-down, which text-down
+   * uses); button backgrounds, candles and chart overlays still use --down —
+   * those are large color blocks where brighter would be glaring, and white
+   * text on them would be less legible. Held by --destructive-text so error
+   * text gets it too; --down-text follows it (:root)
+   */
+  --destructive-text: #ff5c70;
+  --warning: #f0a840;
+  --accent-border: #1d4046;
+  --surface: #1e2731;
+}
+
+@theme inline {
+  /*
+   * Latin text and digits use IBM Plex Sans; Chinese has no bundled
+   * webfont and is left to system fonts (PingFang / Microsoft YaHei / Noto
+   * Sans CJK).
+   *
+   * The "Plex Num" in front of --font-mono covers only 0-9 (see fonts.css)
+   * and takes Sans digits: letters in monospaced tables stay Mono, digits
+   * become Sans's undotted zero, both with a 0.6em advance, so column widths
+   * don't change. Digits therefore look the same site-wide.
+   */
+  --font-sans: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "Plex Num", "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-muted: var(--destructive-muted);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-muted: var(--success-muted);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-faint: var(--faint);
+  --color-up: var(--up);
+  --color-up-foreground: var(--up-foreground);
+  --color-up-muted: var(--up-muted);
+  --color-down: var(--down);
+  --color-down-foreground: var(--down-foreground);
+  --color-down-muted: var(--down-muted);
+  /*
+   * Tailwind 4's text-* looks up --text-color-* before --color-*: text-up /
+   * text-down / text-destructive switch to the text-specific color (under
+   * red-up the brightened red moves to text-up along with the swap)
+   */
+  --text-color-up: var(--up-text);
+  --text-color-down: var(--down-text);
+  --text-color-destructive: var(--destructive-text);
+  --color-warning: var(--warning);
+  --color-accent-border: var(--accent-border);
+  --color-surface: var(--surface);
+  /*
+   * **Opaque** background for table row hover: the same color as
+   * `bg-secondary/40` layered over a card, but solid itself.
+   *
+   * Why it's needed: in horizontally scrolling tables the "操作" (Actions)
+   * column is `sticky` + `bg-card`, relying on that opaque background to
+   * cover other columns sliding behind it. But `group-hover:bg-secondary/40`
+   * and `bg-card` are **the same property** (background-color), so on hover
+   * the latter is simply replaced by the translucent color — that cell turns
+   * transparent, and the number scrolled under it (the USDT of
+   * `-3.28 USDT`) shows through beneath the button. A pseudo-element would
+   * also fix it, but would have to be laid down everywhere it's used; one
+   * solid token is simpler, and follows light/dark themes automatically
+   * (both components are theme-flipping variables).
+   *
+   * The mix space is srgb, not oklab: layering a translucent color is
+   * composited by the browser in sRGB, and a solid color mixed in another
+   * space would differ slightly from `bg-secondary/40`, making the left and
+   * right halves of the same row different colors. Measured equal channel by
+   * channel (both rgb(21.8, 29.2, 37) in the dark theme).
+   */
+  --color-row-hover: color-mix(in srgb, var(--secondary) 40%, var(--card));
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/*
+ * react-toastify wired to the design tokens: card background / foreground
+ * take --card/--foreground directly (both already flip with .dark), and the
+ * light/dark variable sets get the same values, so dark/light follows the
+ * theme naturally. The selector is :root:root for higher specificity:
+ * ReactToastify.css is injected after index.css, and at equal specificity
+ * the library's own :root defaults win (toasts revert to #121212/#fff
+ * instead of the card color).
+ */
+:root:root {
+  --toastify-font-family: var(--font-sans);
+  --toastify-toast-bd-radius: var(--radius);
+  --toastify-toast-min-height: 52px;
+  --toastify-color-light: var(--card);
+  --toastify-color-dark: var(--card);
+  --toastify-text-color-light: var(--foreground);
+  --toastify-text-color-dark: var(--foreground);
+  --toastify-color-success: var(--success);
+  --toastify-color-error: var(--destructive);
+  --toastify-color-warning: var(--warning);
+  --toastify-color-info: var(--primary);
+  --toastify-color-progress-success: var(--success);
+  --toastify-color-progress-error: var(--destructive);
+  --toastify-color-progress-warning: var(--warning);
+  --toastify-color-progress-info: var(--primary);
+}
+
+.Toastify__toast {
+  border: 1px solid var(--input);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/*
+ * Small screens (<md, the breakpoint where the bottom tab bar appears):
+ * toasts anchor top center, just below the sticky top bar. They used to sit
+ * above the bottom tab bar, reasoning that cancel / amend / close are all in
+ * the bottom panels near the thumb — but that area is already crowded with
+ * the sticky bottom pill, back-to-top and the PWA update bar, and a dialog
+ * keyboard pushing up throws it all into disarray; and dialogs (ModalSheet)
+ * themselves rise from the bottom, so a toast under a dialog is invisible.
+ * The top bar height is --topbar-h (TopBar's row height uses the same
+ * variable); don't hard-code 48px here. The selector is repeated for
+ * specificity: ReactToastify.css is injected after index.css and the library
+ * wins at equal specificity (its ≤480px tier also resets top to the safe
+ * area, which must be overridden too).
+ */
+@media only screen and (max-width: 767px) {
+  .Toastify__toast-container.Toastify__toast-container--top-left,
+  .Toastify__toast-container.Toastify__toast-container--top-center,
+  .Toastify__toast-container.Toastify__toast-container--top-right {
+    top: calc(
+      env(safe-area-inset-top, 0px) +
+      var(--topbar-h) +
+      var(--paper-banner-h, 0px) +
+      0.5rem
+    );
+    padding: 0 0.75rem;
+  }
+}
+
+/*
+ * At ≤480px the library's own rules give an "edge-to-edge, square corners,
+ * no spacing" system banner style that clashes with the card language:
+ * restored to rounded cards with spacing (width is still full width inset,
+ * so long copy wraps without crowding).
+ */
+@media only screen and (max-width: 480px) {
+  .Toastify__toast.Toastify__toast {
+    border-radius: var(--radius);
+    margin-bottom: 0.5rem;
+  }
+}
+
+/*
+ * Mobile top bar and bottom tab bar sizes, the single source of truth
+ * site-wide.
+ *
+ * Previously several places each had their own magic number (the tab bar
+ * itself, main's spacer, the toast position, the options sticky bottom
+ * pill); changing one meant manually syncing the rest, and the invariant
+ * "spacer must be ≥ bar height" existed only verbally. Now the spacer is
+ * computed from the bar height, so changing the bar height updates
+ * everything.
+ */
+:root {
+  /*
+   * Small-screen top bar row height (excluding the top safe area — the top
+   * bar pads that itself, see TopBar). Shared by TopBar's h-(--topbar-h) and
+   * the toast's top position; the wide-screen top bar is md:h-14, which
+   * nothing depends on, so it isn't a variable.
+   */
+  --topbar-h: 3rem;
+  /*
+   * Padding to clear the iOS Home indicator: **8px less** than the full safe
+   * area. Clearing all of it (34pt) puts the text 40pt above the bottom edge,
+   * looking like it floats in midair; minus 8px, the bottom of the tap target
+   * is still at 26pt, above the indicator itself (8~13pt from the edge) and
+   * the swipe-up gesture zone, so it won't eat the first tap.
+   * To move it further down change this 8px; don't touch --tabbar-h below.
+   */
+  --tabbar-inset: max(6px, calc(env(safe-area-inset-bottom, 0px) - 8px));
+  /*
+   * Bar height = pt-1.5 (6px) + tap target min-h-11 (44px) + 1px top border +
+   * the inset above
+   */
+  --tabbar-h: calc(3.1875rem + var(--tabbar-inset));
+  /*
+   * Room taken by the floating "有新版本" (New version) / "添加到主屏幕"
+   * (Add to Home Screen) card above the tab bar: its height plus a gap while
+   * one is showing, 0 otherwise. Written on <html> by components/pwa-prompts.tsx
+   * and added to <main>'s small-screen bottom padding, so the page's last
+   * rows can always be scrolled clear of the card (#1931: it covered setting
+   * rows that couldn't be scrolled out from under it).
+   */
+  --bottom-prompt-space: 0px;
+  /*
+   * Desktop bottom status bar (components/status-bar.tsx, #1852), the single
+   * source of its height. 0 below md, where the bar isn't rendered (the
+   * bottom tab bar takes that edge). Anything sized as "the viewport minus
+   * the bars" subtracts this alongside --desktop-topbar-h; anything fixed to
+   * the bottom on desktop sits above it. It stays when the top bar
+   * auto-hides or the chart is expanded (#1773: the bar's point is being
+   * visible exactly then), so the chart gives up this strip instead.
+   */
+  --statusbar-h: 0px;
+}
+/* md breakpoint (48rem) = the bar's md:flex. The bottom safe area is added
+   in, not hidden under: an iPad home-screen PWA is md-wide and has a Home
+   indicator, and the bar pads it itself (same rule as the tab bar). */
+@media (min-width: 48rem) {
+  :root {
+    --statusbar-h: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/*
+ * Tap target fallback: the visual size doesn't change at all; a
+ * pseudo-element stretches the "tappable" area to 44×44 (the minimum in
+ * Apple HIG and WCAG 2.5.5). Buttons that don't respond on phones usually
+ * aren't missing a handler — the icon itself is only 11~16px, the finger
+ * lands beside it, and naturally no click fires.
+ *
+ * Only for isolated small icons with **no other tappable element within
+ * 44px** (ⓘ, bell, ✕, sync). Stretching two adjacent ones makes them steal
+ * each other's taps: each order book level is only 21px tall, so stretching
+ * means "tap level 3, fill at level 4's price" — there, just add padding
+ * and enlarge the element itself.
+ *
+ * Limited to (pointer: coarse): mice don't need it, and needless stretching
+ * would eat taps meant for neighboring elements. Don't use it on
+ * absolute/fixed positioned elements — it adds position: relative to the
+ * host; add padding directly there instead (see the ✕ in modal-sheet).
+ */
+@utility tap-area {
+  position: relative;
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      height: max(100%, 44px);
+      width: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
+/*
+ * On touch screens, stretches small buttons **themselves** to 40px tall
+ * (width unchanged; horizontally they're still separated by the existing
+ * spacing). Division of labor with tap-area: tap-area doesn't change layout
+ * and only spreads a pseudo-element, suited to isolated icons with nothing
+ * else tappable around; tap-h changes the element's own size, so it works
+ * on a tight row of chips — stretching height doesn't make neighbors
+ * overlap, whereas tap-area would.
+ *
+ * Likewise only under (pointer: coarse): the density of these chips in
+ * wide-screen tables is intentional.
+ */
+@utility tap-h {
+  @media (pointer: coarse) {
+    /* Only min-height, display untouched: a <button>'s content box is
+       already centered, and changing display would squash multi-line
+       content (two-line quote cards) into one line */
+    min-height: 40px;
+  }
+}
+
+/*
+ * The third option, for a row of chips that should stay visually compact
+ * on touch screens: the chip keeps its own height, and a pseudo-element
+ * stretches only the **vertical** tappable span to 40px. Horizontally the
+ * chips are separated by their gap, so stretching up and down doesn't make
+ * neighbors steal each other's taps (what tap-area would do on a row); the
+ * rows above and below must leave ~6px between them (the notifications
+ * filter row has an 8px gap to its next line).
+ */
+@utility tap-y {
+  position: relative;
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: max(100%, 40px);
+      transform: translateY(-50%);
+    }
+  }
+}
+
+/*
+ * A range that keeps the interaction but none of the looks: track, ticks
+ * and thumb are drawn by the caller (see perp-leverage-dialog); the native
+ * one only handles dragging, arrow keys and screen readers.
+ *
+ * The thumb **keeps its 20px physical size**, just transparent — it can't be
+ * shrunk to 1px: iOS Safari's range doesn't support "tap the track to jump
+ * there", only dragging the thumb itself, and a 1px thumb is undraggable on
+ * phones. The cost is that the native control insets the thumb by half its
+ * width at each end, so the caller must draw ticks and the thumb on the same
+ * inset track (that's what posOf over there does), otherwise the finger and
+ * the drawn dot are 10px apart at the ends.
+ */
+@utility range-bare {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  &::-webkit-slider-runnable-track {
+    background: transparent;
+  }
+  &::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 9999px;
+    background: transparent;
+  }
+  &::-moz-range-track {
+    background: transparent;
+  }
+  &::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+  }
+}
+
+/*
+ * Unified disabled look: transparent background + dashed outline + faint
+ * text.
+ *
+ * Disabled primary action buttons used to be bg-secondary + muted text (or
+ * whole-button opacity), identical in dark mode to the clickable secondary
+ * buttons next to them, so users couldn't tell "can't click" from "didn't
+ * see clearly" (2026-10-17 feedback). The dashes are drawn with outline,
+ * inset 1px: outside the box model, so the button size doesn't jump between
+ * disabled / enabled. Used as `disabled:disabled-skin` (native disabled) or
+ * `aria-disabled:disabled-skin` (buttons marked only aria-disabled so the
+ * tooltip can still trigger); the variant's pseudo-class / attribute selector
+ * lets it override bg-* / text-* utilities on the same element.
+ */
+@utility disabled-skin {
+  background-color: transparent;
+  color: var(--faint);
+  /*
+   * Line color is faint, not --input: buttons often sit in bg-secondary
+   * blocks, where --input is nearly invisible
+   */
+  outline: 1px dashed color-mix(in srgb, var(--faint) 55%, transparent);
+  outline-offset: -1px;
+  cursor: not-allowed;
+  filter: none;
+}
+
+/*
+ * Vela's label tooltip (the hover on chart fill markers) keeps line breaks.
+ * Vela 0.9.0 builds it as a bare div with `textContent` and inline styles
+ * only — no class, and no `white-space`, so the `\n`s of a multi-line
+ * tooltip (the marker's summary, then one line per fill) collapse into
+ * spaces (measured). The inline style is the only handle: the `z-index`
+ * token is what Vela's own tooltips share; none of their other texts carry
+ * newlines, so pre-wrap changes nothing for them. Re-check on a Vela upgrade
+ * (a class on the tooltip would be the proper selector).
+ */
+div[style*="z-index: var(--vela-z-tooltip)"] {
+  white-space: pre-wrap;
+}
+
+/*
+ * The plate under a symbol logo (lib/symbol-logo.ts): Vela's status line
+ * avatar on every chart, and the symbol search's `SymbolIcon`. White, so a
+ * mark drawn black on transparent (Aptos, Worldcoin) shows on the dark
+ * theme — but **inset, with a soft rim**: a full-size `background-color`
+ * under a `border-radius` image anti-aliases its own edge separately from
+ * the image's, and on dark the plate's half-covered pixels leak out as a
+ * light, jagged ring around every logo that is itself a dark disc (the
+ * first version did, 2026-12-15). Ending the plate inside the circle keeps
+ * it hidden under any mark that fills its square. Our own drawn icons
+ * (`data:` URLs, lib/symbol-glyphs) fill their circle themselves and skip
+ * it: a currency pair's transparent corners would show it.
+ */
+.vela-sl-avatar > img:not([src^="data:"]),
+.hoko-logo-plate:not([src^="data:"]) {
+  background: radial-gradient(closest-side, #fff 84%, transparent 96%);
+}
+
+/*
+ * The ⚙ drawing settings dialog's style menu: no "Save as style…" (#1811).
+ * Templates are saved from the floating bar's template menu only
+ * (drawing-template-menu.tsx), where a key can be set as one is saved;
+ * two save paths meant keys could only be set on one of them. The menu's
+ * list (apply, delete) and "Reset to default" stay.
+ * Vela (0.11.3 too) has no switch for it (`saveTemplate` is always handed to
+ * the menu). Since 0.11.3 the save row is a bare `button.vela-dsp-mi` with
+ * `role="menuitem"` straight in `.vela-dsp-menu` (up to 0.11.1 a classless
+ * <div> wrapped it): saved styles are `menuitemradio`, and the only other
+ * `menuitem` is "Reset to default", always the last child — so the save row
+ * is the menuitem that isn't last. The save form 0.11.3 opens from it (search
+ * and replace saved names) is unreachable with the row gone.
+ * drawing-template-menu.test.ts reads the dist for that. The options chart
+ * has no template menu and never kept templates past a reload, so it loses
+ * nothing it could keep
+ */
+.vela-dsp-menu > .vela-dsp-mi[role="menuitem"]:not(:last-child) {
+  display: none;
+}
+
+/*
+ * Vela 0.10.21's own styles button on the floating bar (a bookmark, first
+ * after the grip, then a divider): the same list as our template button
+ * (drawing-template-menu.tsx) minus the per-template keys (#1809), so two
+ * buttons doing one job. Ours stays (decided 2026-12-02, after comparing
+ * the two on a probe page); hidden only on a bar that has ours, so the
+ * options chart, which has no template button, keeps Vela's. Its inline
+ * style sets `display`, hence `!important`. drawing-template-menu.test.ts
+ * reads the dist for the `data-styles` mark and the divider after it
+ */
+.vela-dpop:has([data-drawing-action="hoko-drawing-template"]) [data-styles],
+.vela-dpop:has([data-drawing-action="hoko-drawing-template"])
+  [data-styles]
+  + div {
+  /* biome-ignore lint/complexity/noImportantStyles: only way past Vela's inline style */
+  display: none !important;
+}
+
+/*
+ * The floating bar scrolls sideways when it is wider than the chart cell
+ * (on an iPhone most drawings' bars are: a trend line's is wider than the
+ * ~367px a 375px screen leaves). Vela 0.11.1 builds `.vela-dpop` with an
+ * inline `overflow:hidden` and no max width, and `position()` only clamps
+ * `left` to ≥ 4px, so the end of the bar (⚙, lock, delete, ⋯) was cut off
+ * by the cell and out of reach. Capped at the cell's width minus Vela's
+ * 4px margins, the bar (`.vela-dpop`'s first child, a classless flex row;
+ * the text panel is appended after it) scrolls inside. Only a bar that
+ * doesn't fit changes: on a desktop cell the cap is never reached.
+ *
+ * Native scrolling, so a swipe that scrolled never ends in a `click` and a
+ * tap is still a tap. The bar is its own scroll container, so the chart's
+ * `touch-action: none` above it doesn't stop the pan; the grip keeps
+ * Vela's `touch-action: none`, so dragging by it still moves the bar.
+ * Buttons keep their size (`flex-shrink: 0`: Vela sizes them by `width`,
+ * which a flex row would shrink). No scrollbar; the edge with more buttons
+ * behind it fades instead (a scroll-driven animation: where that isn't
+ * supported, or the bar doesn't scroll, the mask stays fully opaque).
+ * Menus anchored to a bar button (our template menu, the position order
+ * menu) read the button's place net of the bar's `scrollLeft`
+ * (`barButtonLeft`, drawing-template-menu.tsx).
+ * Re-check on a Vela upgrade: drawing-bar-scroll.test.ts reads the dist
+ */
+.vela-dpop {
+  max-width: calc(100% - 8px);
+}
+.vela-dpop > div:first-child {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.vela-dpop > div:first-child::-webkit-scrollbar {
+  display: none;
+}
+.vela-dpop > div:first-child > :where(*) {
+  flex-shrink: 0;
+}
+/*
+ * The grip (the bar's first child, which drags the whole bar) stays put at
+ * the bar's left edge: before this it scrolled away with the buttons, and
+ * once the bar was swiped to its end it couldn't be dragged (#2175). Sticky
+ * at `left: 0` lands it on the row's padding edge (4px in), so the buttons
+ * scroll under it: it takes the bar's own colour (`inherit` through the row,
+ * which paints the colour it sits on: no visible change), and a pseudo
+ * covers the 4px of padding before it and the 2px gap after it, so nothing
+ * shows around it where the fade below isn't supported. On a bar that
+ * doesn't scroll nothing moves. `--hoko-dpop-grip-end` is where the grip's
+ * cover ends (padding + Vela's grip, 30px or 44px on a coarse pointer, +
+ * gap): the left fade starts there instead of dimming the grip.
+ * drawing-bar-scroll.test.ts reads those sizes in the dist
+ */
+.vela-dpop > div:first-child {
+  --hoko-dpop-grip-end: 36px;
+}
+@media (pointer: coarse) {
+  .vela-dpop > div:first-child {
+    --hoko-dpop-grip-end: 50px;
+  }
+}
+.vela-dpop > div:first-child,
+.vela-dpop > div:first-child > .vela-dpop-grip {
+  /* biome-ignore lint/complexity/noImportantStyles: the grip's inline style sets `background:transparent` */
+  background-color: inherit !important;
+}
+.vela-dpop > div:first-child > .vela-dpop-grip {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.vela-dpop > div:first-child > .vela-dpop-grip::before {
+  content: "";
+  position: absolute;
+  inset: 0 -2px 0 -4px;
+  z-index: -1;
+  background-color: inherit;
+}
+@property --hoko-dpop-fade-l {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --hoko-dpop-fade-r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes hoko-dpop-fade {
+  0% {
+    --hoko-dpop-fade-l: 0px;
+    --hoko-dpop-fade-r: 20px;
+  }
+  8% {
+    --hoko-dpop-fade-l: 20px;
+  }
+  92% {
+    --hoko-dpop-fade-r: 20px;
+  }
+  100% {
+    --hoko-dpop-fade-l: 20px;
+    --hoko-dpop-fade-r: 0px;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  .vela-dpop > div:first-child {
+    animation: hoko-dpop-fade linear both;
+    animation-timeline: scroll(self inline);
+    mask-image: linear-gradient(
+      to right,
+      #000 0 var(--hoko-dpop-grip-end),
+      transparent var(--hoko-dpop-grip-end),
+      #000 calc(var(--hoko-dpop-grip-end) + var(--hoko-dpop-fade-l)),
+      #000 calc(100% - var(--hoko-dpop-fade-r)),
+      transparent 100%
+    );
+  }
+}
+
+/*
+ * No iOS text selection or system callout on touch screens, app-wide. A
+ * long press anywhere popped an iOS system menu: on a link (the bottom tabs,
+ * the side menu, the dashboard cards are all `<a href>` via Link / NavLink)
+ * a page preview with Open / Add to Reading List / Copy Link / Share; on any
+ * other text a selection with Copy / Look Up / Translate. Neither belongs in an app — a long press
+ * on a tab or a menu item is a mis-press, not a request to copy it.
+ *
+ * Opt-out by default, opt-in to copy: text fields get both back (Safari
+ * won't type into an input under an inherited `user-select: none`, and
+ * without the callout there is no paste menu), and `.hoko-copyable` marks content
+ * the user may want to copy without a copy button — their own trade notes
+ * and playbook. Values that matter (order id, egress IP, Telegram code,
+ * invite link) have copy buttons and don't need it. Put `.hoko-copyable` on
+ * the block, not on each line: both properties inherit.
+ *
+ * `hover: none` + `pointer: coarse` only: a mouse (desktop, or an iPad with
+ * a trackpad, which reports `hover: hover`) keeps drag-select — copying a
+ * price there is deliberate. In the base layer so a utility class on an
+ * element still wins.
+ */
+@layer base {
+  @media (hover: none) and (pointer: coarse) {
+    body {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    :is(input, textarea, [contenteditable]:not([contenteditable="false"])),
+    .hoko-copyable {
+      -webkit-user-select: text;
+      user-select: text;
+      -webkit-touch-callout: default;
+    }
+  }
+}
+
+/*
+ * No iOS text selection or system callout around the chart (#2099). A long
+ * press (or one finger of a pinch) on the text right next to the chart — the
+ * chart sheet's price / 24h header, the timeframe buttons, the NONE / ETH /
+ * RTH button, the sheet's 今日 / 7D… change row — selected a word and popped
+ * the "Copy / Look Up / Translate" menu. Measured 2026-12-09: inside the chart
+ * box Vela's DOM is already `user-select: none`, the text around it was not;
+ * and Vela 0.11.1 sets `-webkit-touch-callout: none` on its gesture canvas
+ * only. On the chart panel (desktop layout, i.e. iPad) and the small-screen
+ * chart sheet. The undo half of #2099 is lib/vela/touch-edit-guard.ts.
+ *
+ * Both properties inherit. Text fields get them back: Safari leaves an input
+ * under an inherited `user-select: none` impossible to type in, and without
+ * the callout there is no paste menu. Vela's data window rows set
+ * `user-select: text` themselves (copyable values) and keep it.
+ */
+.hoko-no-touch-select {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.hoko-no-touch-select
+  :is(input, textarea, [contenteditable]:not([contenteditable="false"])) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/*
+ * The ⚙ drawing settings dialog is resizable (lib/vela/drawing-settings-size.ts):
+ * grips on its right edge, bottom edge and bottom-right corner, and the
+ * text boxes get their vertical resize handle back — Vela's autoGrow text
+ * box sets `resize: none` (in `@layer vela.ui`, so this unlayered rule wins).
+ * Vela's mobile layout (touch sheet, or a chart under 640px wide) fills the
+ * chart with the dialog; it gets no grips, the text box resizes there too.
+ */
+.hoko-dsp-grip {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+}
+.hoko-dsp-grip[data-axis="x"] {
+  top: 0;
+  right: 0;
+  bottom: 12px;
+  width: 6px;
+  cursor: ew-resize;
+}
+.hoko-dsp-grip[data-axis="y"] {
+  left: 0;
+  right: 12px;
+  bottom: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+.hoko-dsp-grip[data-axis="xy"] {
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nwse-resize;
+  /* Two short diagonal strokes, like a native resize corner */
+  background: linear-gradient(
+    135deg,
+    transparent 0 55%,
+    var(--muted-foreground) 55% 62%,
+    transparent 62% 75%,
+    var(--muted-foreground) 75% 82%,
+    transparent 82%
+  );
+  opacity: 0.6;
+}
+.hoko-dsp-grip[data-axis="xy"]:hover {
+  opacity: 1;
+}
+.vela-dsp [data-slot="text-area-input"] {
+  resize: vertical;
+  max-height: 60vh;
+}
+/*
+ * Fitting the text box measures it at height `auto`, which can take the
+ * sections' scrollbar away; with scrollbars that take space (Windows, macOS
+ * "always show") the box is then wider than it will be, the text wraps less
+ * and it comes out a line short (2026-12-02, a chart under 640px: 104px for
+ * 120px of text). A reserved gutter keeps the width the same either way.
+ */
+.vela-dsp-scroll {
+  scrollbar-gutter: stable;
+}
+
+/*
+ * The legend row's "copy to other charts" button (lib/vela/indicator-copy.ts,
+ * #1719) only shows on a split layout. Legend actions are a global registry
+ * whose `when` sees the indicator, not how many cells there are, and Vela
+ * builds a row's buttons when the row renders, so the chart box carries
+ * `data-hoko-multi-cell` and this hides the button everywhere else (one
+ * cell, the touch layout, the options chart). `!important` beats the
+ * `display: inline-flex` Vela writes inline on every legend button.
+ */
+[data-legend-action="hoko-copy-indicator"] {
+  /* biome-ignore lint/complexity/noImportantStyles: only way past Vela's inline style */
+  display: none !important;
+}
+[data-hoko-multi-cell] [data-legend-action="hoko-copy-indicator"] {
+  /* biome-ignore lint/complexity/noImportantStyles: only way past Vela's inline style */
+  display: inline-flex !important;
+}
+
+/*
+ * The touch bar's "Drawings" stop (small-screen chart page, 2026-11-25):
+ * a pen with a stroke trailing off its tip, after TradingView mobile, in
+ * place of Vela's bare pen. Swapped here rather than with
+ * `registerIcon('pen', …)`: the icon registry is global and Vela's "pen"
+ * also marks "rename" and "stay in drawing mode". A mask keeps the icon in
+ * `currentColor`, so the bar's pressed / dark states still color it; and
+ * CSS survives the bar rebuilding its buttons. Same stroke width as Vela's
+ * 24px icons (`svg24`: 1.8). Re-check the `vela-mb-drawings` class on a
+ * Vela upgrade.
+ */
+.vela-mb-drawings .vela-icon {
+  display: inline-flex;
+}
+.vela-mb-drawings .vela-icon > svg {
+  display: none;
+}
+.vela-mb-drawings .vela-icon::before {
+  content: "";
+  width: 100%;
+  height: 100%;
+  background-color: currentColor;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15.5 3.5l3 3-9 9-4 1 1-4z'/%3E%3Cpath d='M13.5 5.5l3 3'/%3E%3Cpath d='M5.5 16.5c-1 1.6-.9 3.4.9 3.4 2.1 0 3.1-2.2 5.1-2.2 1.8 0 2 1.6 3.8 1.6 1.3 0 2.3-.7 3.2-1.6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+/*
+ * The touch layout's ⋮ "More" drawer after TradingView mobile (2026-11-25;
+ * the DOM is re-ordered and tagged by lib/vela/more-drawer.ts, which sets
+ * `data-hoko-more` on the drawer panel for the main view only): title row
+ * with a round ×, a section label, the chart type as a two-line card, the
+ * actions as a two-column grid of cards (screenshot full width). Vela's
+ * drawer styles sit in `@layer vela.*`, so these unlayered rules win
+ * without `!important`.
+ */
+[data-hoko-more] {
+  --hoko-md-card: color-mix(in oklab, var(--foreground) 6%, transparent);
+  --hoko-md-card-press: color-mix(in oklab, var(--foreground) 11%, transparent);
+}
+[data-hoko-more] .vela-drawer-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 12px 6px 14px;
+  font-size: 17px;
+}
+.hoko-md-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: var(--hoko-md-card);
+  color: var(--foreground);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.hoko-md-close:active {
+  background: var(--hoko-md-card-press);
+}
+[data-hoko-more] .hoko-md-section {
+  padding: 6px 2px 8px;
+  font-size: 11px;
+  letter-spacing: 0.8px;
+}
+[data-hoko-more] .vela-md-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 0 8px;
+}
+/* A row = a card: icon | label over value | chevron */
+[data-hoko-more] .vela-md-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  column-gap: 12px;
+  min-height: 56px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--hoko-md-card);
+}
+[data-hoko-more] .vela-md-row:active {
+  background: var(--hoko-md-card-press);
+}
+[data-hoko-more] .vela-md-row > .vela-icon {
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: var(--foreground);
+}
+[data-hoko-more] .vela-md-row > .vela-icon:last-child {
+  grid-column: 3;
+  color: var(--muted-foreground);
+}
+[data-hoko-more] .vela-md-row-label {
+  grid-column: 2;
+  align-self: center;
+}
+[data-hoko-more] .vela-md-row:has(.vela-md-row-value) .vela-md-row-label {
+  grid-column: 2;
+  align-self: end;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+[data-hoko-more] .vela-md-row-value {
+  grid-column: 2;
+  align-self: start;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+[data-hoko-more] .vela-md-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 0;
+  border-bottom: none;
+}
+[data-hoko-more] .vela-md-action {
+  min-height: 68px;
+  gap: 6px;
+  border-radius: 12px;
+  background: var(--hoko-md-card);
+  font-size: 13px;
+  color: var(--foreground);
+}
+[data-hoko-more] .vela-md-action:active {
+  background: var(--hoko-md-card-press);
+}
+[data-hoko-more] .vela-md-action .vela-icon {
+  font-size: 20px;
+  width: 20px;
+  height: 20px;
+}
+[data-hoko-more] .vela-md-action[data-hoko-wide] {
+  grid-column: 1 / -1;
+}
+
+/*
+ * Vela's own chrome (right-click menu, indicator / settings dialogs, drawing
+ * toolbar, the selected-drawing bar, status line) in our shadcn look.
+ *
+ * velaTheme() (lib/vela/theme.ts) only hands Vela the canvas colors; every
+ * chrome token is then derived by Vela from those seven fields, which gave
+ * Vela's own blue accent, 10px dialog corners, a system font and heavy
+ * shadows. Since 0.10.0 Vela writes its tokens as one rule in the
+ * `vela.theme` cascade layer keyed by `[data-vela-theme]`, so this unlayered
+ * rule overrides any token without `!important`. Mapping to our variables
+ * (rather than createTheme with literal colors) makes light / dark follow
+ * the `.dark` class with no setTheme call: menus and dialogs mount inside
+ * the chart host, which sits under <html class="dark">.
+ *
+ * Left to Vela on purpose: bg / surface / surface-sunken / up / down /
+ * profit / loss (already derived from velaTheme's card and candle colors —
+ * one source), spacing, font sizes, motion, z-indexes and the scrollbar.
+ *
+ * `.vela-ui-layer` too: Vela re-declares the scale tokens (radius, spacing,
+ * font sizes…) on every floating layer (`:where(.vela-ui, .vela-ui-layer)`
+ * in `vela.theme`), so a radius set only on the host stops at a dialog's or
+ * menu's positioner (measured: the indicators dialog kept 10px corners).
+ */
+[data-vela-theme],
+.vela-ui-layer {
+  /* Text tiers: the popover's text, then our muted and faint tiers */
+  --vela-fg: var(--popover-foreground);
+  --vela-fg-bright: var(--foreground);
+  --vela-fg-muted: var(--muted-foreground);
+  --vela-fg-faint: var(--faint);
+  /* Menus, popovers and dialogs are our popover surface */
+  --vela-surface-elev: var(--popover);
+  --vela-surface-overlay: var(--popover);
+  /* Lines: field borders are our --input, like shadcn's <Input> */
+  --vela-border: var(--border);
+  --vela-border-soft: var(--border);
+  --vela-border-strong: var(--input);
+  --vela-scroll: var(--border);
+  /* States: shadcn's menu-item hover is bg-accent, the focus ring is
+     ring/50 (and a 20% wash for Vela's soft 3px field ring) */
+  --vela-hover: var(--accent);
+  --vela-hover-strong: color-mix(in srgb, var(--primary) 18%, transparent);
+  --vela-active: color-mix(in srgb, var(--primary) 14%, transparent);
+  --vela-focus: color-mix(in srgb, var(--ring) 50%, transparent);
+  --vela-focus-soft: color-mix(in srgb, var(--ring) 20%, transparent);
+  /* Selected chips (active tool, chosen option): Vela's default is an
+     inverted near-white chip; ours is the soft accent with primary ink */
+  --vela-selected-bg: var(--accent);
+  --vela-selected-fg: var(--accent-foreground);
+  --vela-highlight: var(--warning);
+  /* Brand */
+  --vela-accent: var(--primary);
+  --vela-accent-bright: var(--primary);
+  --vela-fg-on-fill: var(--primary-foreground);
+  --vela-danger: var(--destructive);
+  /* Depth: Tailwind's shadow-md / shadow-lg, shadcn's bg-black/50 overlay */
+  --vela-shadow:
+    0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --vela-shadow-dialog:
+    0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --vela-backdrop: rgb(0 0 0 / 0.5);
+  /* Corners: shadcn's radius-sm / -md / -lg off our --radius */
+  --vela-radius-sm: calc(var(--radius) - 4px);
+  --vela-radius-md: calc(var(--radius) - 2px);
+  --vela-radius-lg: var(--radius);
+  --vela-checkbox-radius: calc(var(--radius) - 4px);
+  /* Type: the app's sans stack (fonts.css). Canvas text keeps velaTheme's
+     fontFamily: the canvas measures text at draw time and would lay out
+     with the fallback before the webfont loads */
+  --vela-font: var(--font-sans);
+}
+
+/* Vela's checked checkbox (chart settings dialog) fills with fg-bright, a
+   near-white square in dark mode; it's the one kit fill no token routes to
+   the accent. shadcn's checked checkbox is primary with primary-foreground
+   ink. Scoped to Vela's hosts: the bare `[data-slot="checkbox"]` is also
+   shadcn's slot name */
+:is(.vela-ui, .vela-ui-layer) [data-slot="checkbox"][data-state="checked"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* The hover pills of zoom out / in / reset (bottom center, `.vela-cc-btn`)
+   and of a pane's move / collapse / maximize (`.vela-pc-btn`) get a
+   hardcoded inline `rgba(0,0,0,0.65)` background (Vela 0.10.1
+   `CLUSTER_PILL`), while their icons use --vela-fg-muted. With our
+   mapping that's a dark grey in light mode: dark icons on a dark pill.
+   Put the pill on our popover surface instead, so it follows the theme
+   like the rest of the chrome. Matched on the inline value so the pane
+   controls' solo chip (`transparent`) is left alone; `!important` because
+   it's an inline style. Re-check on a Vela upgrade */
+div[style*="rgba(0, 0, 0, 0.65)"]:has(> :is(.vela-cc-btn, .vela-pc-btn)) {
+  /* biome-ignore lint/complexity/noImportantStyles: only way past Vela's inline style */
+  background: var(--popover) !important;
+  box-shadow:
+    0 0 0 1px var(--border),
+    var(--vela-shadow);
+}
+
+/* shadow-md / shadow-lg are near-invisible on our dark surfaces; shadcn
+   leans on the border there, and so does Vela, but give it a little depth */
+.dark :is([data-vela-theme], .vela-ui-layer) {
+  --vela-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
+  --vela-shadow-dialog: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+
+/*
+ * Hide scrollbars on horizontal swipe containers (mobile candidate cards
+ * etc.)
+ */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/*
+ * Reskinned rather than hidden: thin scrollbars, colors following the
+ * theme.
+ *
+ * The same skin is already **the site-wide default on mouse devices** (see
+ * `*` in the base layer below); this utility is for the few containers that
+ * "must show a scrollbar on any device" — e.g. the perp open orders table
+ * (11 columns only fit with horizontal scrolling, and that scrollbar is
+ * itself the hint "there's more to the right", needed on phones too). A
+ * different scenario from `scrollbar-none` above (no presence at all).
+ */
+@utility scrollbar-styled {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  &::-webkit-scrollbar {
+    height: 6px;
+    width: 6px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 9999px;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background: var(--faint);
+  }
+}
+
+/*
+ * Scroll track that swipes horizontally only, never vertically (tab bars).
+ *
+ * overflow-x: auto promotes overflow-y from visible to auto (CSS Overflow 3
+ * §3.3), so children overflowing by even 1px (tabs' -mb-px, line-height
+ * rounding) can be dragged up and down by a finger — that's where the tab
+ * bar "can still move vertically" came from. Worse, iOS deems the container
+ * vertically scrollable, so it swallows the whole vertical gesture without
+ * passing it up, and swiping down while on the tab bar doesn't move the page.
+ *
+ * Pins the vertical axis explicitly; overscroll-behavior-x also blocks the
+ * browser back gesture triggered by swiping past the horizontal end.
+ * Containers using it must keep children within vertical bounds (overflow
+ * is clipped by hidden); put negative margins on the container.
+ */
+@utility scroll-x-only {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  /*
+   * Site-wide scrollbar reskin: native scrollbars are wide and gray, and
+   * inside popovers (expiry / strike dropdowns etc.) look like a different
+   * UI. The rules hang on `*` in the base layer — the utilities layer comes
+   * entirely after base, so `scrollbar-none`/`scrollbar-styled` override it
+   * regardless of selector specificity.
+   *
+   * Both syntaxes are kept, each for a set of browsers: standard
+   * scrollbar-width/color for Chrome 121+ and Safari 18.2+,
+   * `::-webkit-scrollbar` for older WebKit. Whichever applies wins — in
+   * Blink, once a standard property is non-default the whole webkit set
+   * (including 6px and the hover color) is void, and the thin bar uses the
+   * browser's own `thin` width.
+   *
+   * Mouse devices only: reskinned scrollbars are no longer overlays that
+   * "appear only while scrolling" but permanently take space. On desktop
+   * that's exactly the point (a permanent thin bar hints "more to scroll"),
+   * but on mobile it'd be a pointless never-disappearing bar — native
+   * overlay bars there are thin and hide themselves anyway.
+   */
+  @media (pointer: fine) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+    *::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    *::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    *::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 9999px;
+    }
+    *::-webkit-scrollbar-thumb:hover {
+      background: var(--faint);
+    }
+  }
+  /*
+   * Added to the iOS home screen it's a standalone PWA with
+   * viewport-fit=cover: the page extends under the Home indicator (and, on
+   * installs from before the status bar became opaque, under the notch /
+   * Dynamic Island too; see index.html for why it's opaque now).
+   *
+   * The two vertical edges are absorbed by **their own bars**, not on body:
+   *   · the top bar's sticky top-0 is relative to the viewport, which body
+   *     padding can't push;
+   *   · the bottom tab bar is fixed, likewise unaffected by body padding.
+   * The horizontal edges are the opposite — in landscape, insetting the
+   * notch side works for normal page content, so it's added once on body
+   * rather than in every page (the fixed bottom tab bar adds its own).
+   */
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  /*
+   * One step more font weight for 10–11px secondary text in dark mode
+   * (2026-10-17): light text on a dark background looks blurry at small
+   * sizes, and brightening the color further would collapse the hierarchy
+   * with muted / foreground, so weight makes up for it. Only elements with
+   * both "small size + faint / muted"; large and primary text are
+   * untouched; the light theme doesn't need it. In the base layer with
+   * selectors wrapped in :where: elements with an explicit font-* still
+   * follow the utility class.
+   */
+  .dark
+  :where(.text-\[10px\], .text-\[11px\]):where(
+    .text-faint,
+    .text-muted-foreground
+  ) {
+    font-weight: 500;
+  }
+  /*
+   * Tailwind 4 preflight no longer gives buttons a pointer cursor; restored
+   * uniformly (links are already pointer by browser default)
+   */
+  button:not(:disabled),
+  [role="button"]:not(:disabled),
+  select:not(:disabled),
+  label[for] {
+    cursor: pointer;
+  }
+  /*
+   * Touch: the double-tap-zoom wait delays the first tap by ~300ms, which
+   * quick users read as "tapped and nothing happened" and tap again (costly
+   * on the order page). manipulation keeps scrolling and pinch zoom, only
+   * turning off double-tap zoom. user-scalable=no in the viewport can't be
+   * relied on: iOS Safari has ignored it since iOS 10 (and it's now only
+   * injected on iOS, see index.html; Android doesn't have it).
+   */
+  button,
+  [role="button"],
+  a,
+  label,
+  select,
+  summary {
+    touch-action: manipulation;
+  }
+  /*
+   * The design rule "market numbers and amounts are always mono" used to
+   * hang on a .num utility with zero references site-wide (what was really
+   * used was 240+ hand-written font-mono, and anything missing it fell back
+   * to sans). Now the font layer guarantees it: digits always use IBM Plex
+   * Sans glyphs, and monospaced contexts get them back via "Plex Num" at the
+   * front of --font-mono, see fonts.css. The class is deleted rather than
+   * leaving an unused hook that looks like it's in effect.
+   *
+   * font-mono must still be written: tables need **symbol names / letters**
+   * monospaced too for columns to align, a need beyond digits.
+   */
+}
+
+/*
+ * Desktop / iPad auto-hide top bar ("clothesline" nav,
+ * components/clothesline-nav.tsx).
+ *
+ * --desktop-topbar-h is the desktop top bar's height while it's showing and 0
+ * while it's unpinned (useTopBarAutoHide mirrors that onto
+ * <html data-topbar-hidden>). Layouts that fill "the viewport minus the top
+ * bar" subtract this instead of a literal 3.5rem, so they grow into the space.
+ */
+:root {
+  --desktop-topbar-h: 3.5rem;
+}
+:root[data-topbar-hidden] {
+  --desktop-topbar-h: 0px;
+}
+
+/*
+ * Paper trading host (#1901, host-edition.tsx marks <html data-paper-host>):
+ * its banner is one fixed-height row inside the sticky top bar, so the bar
+ * is that much taller. Layouts that subtract the bar (--desktop-topbar-h)
+ * and the small-screen toast offset add it here rather than at each site;
+ * when the desktop bar auto-hides, the banner collapses with it (the
+ * two-attribute selector outranks the paper one).
+ */
+:root {
+  --paper-banner-h: 0px;
+}
+:root[data-paper-host] {
+  --paper-banner-h: 2.25rem;
+  --desktop-topbar-h: calc(3.5rem + var(--paper-banner-h));
+}
+:root[data-paper-host][data-topbar-hidden] {
+  --desktop-topbar-h: 0px;
+}
+
+/* Rope (silver wire, picked 2026-11-24 over cotton / brand teal): light
+   theme first, .dark overrides */
+.clothesline-rope {
+  --rope-base: #7d8794;
+  --rope-under: #48505b;
+  --rope-hi: rgba(255, 255, 255, 0.95);
+  --rope-shadow: rgba(15, 23, 42, 0.22);
+}
+.dark .clothesline-rope {
+  --rope-base: #aab3bf;
+  --rope-under: #3a414b;
+  --rope-hi: rgba(241, 245, 249, 0.8);
+  --rope-shadow: rgba(0, 0, 0, 0.55);
+}
+
+/* A card drops in and swings like a pendulum (pivot = the clothespin,
+   transform-origin set inline), settling at its own slight tilt */
+@keyframes clothesline-swing-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-46px) rotate(calc(var(--tilt) + var(--amp)));
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(0) rotate(calc(var(--tilt) - var(--amp) * 0.7));
+  }
+  50% {
+    transform: translateY(0) rotate(calc(var(--tilt) + var(--amp) * 0.4));
+  }
+  68% {
+    transform: translateY(0) rotate(calc(var(--tilt) - var(--amp) * 0.2));
+  }
+  84% {
+    transform: translateY(0) rotate(calc(var(--tilt) + var(--amp) * 0.07));
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotate(var(--tilt));
+  }
+}
+/* Hover: a little tug down and wiggle */
+@keyframes clothesline-wiggle {
+  0% {
+    transform: rotate(0) translateY(0);
+  }
+  25% {
+    transform: rotate(3.5deg) translateY(2px);
+  }
+  50% {
+    transform: rotate(-2.5deg) translateY(2px);
+  }
+  75% {
+    transform: rotate(1.2deg) translateY(2px);
+  }
+  100% {
+    transform: rotate(0) translateY(2px);
+  }
+}
+.clothesline-swing-in {
+  animation: clothesline-swing-in 1100ms cubic-bezier(0.25, 0.8, 0.35, 1) both;
+}
+.clothesline-card {
+  transform-origin: 50% -4px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 10px 24px -10px rgba(0, 0, 0, 0.55);
+  transition: box-shadow 0.2s;
+}
+.clothesline-card:hover {
+  animation: clothesline-wiggle 650ms ease-out both;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 16px 30px -12px rgba(0, 0, 0, 0.6);
+}
+@media (prefers-reduced-motion: reduce) {
+  .clothesline-swing-in,
+  .clothesline-card:hover {
+    animation: none;
+  }
+}
+
+/*
+ * iPadOS 27 status-bar band (#1746). iPadOS blurs the strip under the status
+ * bar of a home-screen app unless an opaque, nearly window-wide fixed element
+ * sits at the very top; then it fills the strip with that element's colour
+ * instead (WebKit bug 324438, the `fixedContainerEdges` probe 4px below the
+ * top edge, >= 90% wide, > 10px tall — per coder/coder#31027, not checked
+ * against WebKit source). And when the first frame has no such element the
+ * blur stays: our sticky top bar only exists once React has mounted, and an
+ * update reloads into an empty first frame, which is why the blur came back
+ * "sometimes, after an update" on a fresh install (2026-11-25).
+ *
+ * So the band is static in index.html (before #root) and boot.js marks the
+ * iOS home-screen app on <html> synchronously; this stylesheet is a
+ * render-blocking <link> in the built page, so all three are in place for the
+ * first paint. It also stands in for the top bar while the iPad collapses it
+ * over the expanded perps chart (#1743).
+ *
+ * background-clip: text with no text paints nothing — invisible, and
+ * pointer-events: none lets every tap through — but WebKit still reads the
+ * background colour. The colour follows the theme through --background.
+ */
+.ios-status-band {
+  display: none;
+}
+:root[data-ios-standalone] .ios-status-band {
+  display: block;
+  position: fixed;
+  inset: 0 0 auto;
+  height: 12px;
+  background-color: var(--background);
+  -webkit-background-clip: text;
+  background-clip: text;
+  z-index: 2147483647;
+  pointer-events: none;
+}

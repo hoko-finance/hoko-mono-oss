@@ -1,0 +1,1 @@
+ALTER TABLE "hoko"."watchlist_items" ADD COLUMN "sort_key" integer;

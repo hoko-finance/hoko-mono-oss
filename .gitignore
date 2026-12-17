@@ -1,0 +1,41 @@
+# dependencies (bun install)
+node_modules
+
+# output
+out
+dist
+*.tgz
+
+# code coverage
+coverage
+*.lcov
+
+# logs
+logs
+_.log
+report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
+
+# dotenv environment variable files
+.env*
+!.env.example
+
+# caches
+.eslintcache
+.cache
+*.tsbuildinfo
+
+# IntelliJ based IDEs
+.idea
+
+# Finder (MacOS) folder config
+.DS_Store
+
+mnt_tmp/
+
+# python bytecode (skills/*/scripts)
+__pycache__/
+
+# Temporary probe page (the "探针页" (probe page) section of
+# apps/web/AGENTS.md): for checking layout locally only, never committed
+apps/web/probe.html
+apps/web/src/probe/

@@ -1,0 +1,2 @@
+/*! Hoko — compiled output; the source is not public. Elastic License 2.0, see LICENSE at the repository root. Built on Vela (@luxalgo/vela, Apache-2.0): see apps/web/public/licenses/vela/. */
+const t=new WeakSet;export function markChartEscPassthrough(e,n){if(!n&&!e.defaultPrevented)t.add(e)}export function escRestoresChart(e){return!e.defaultPrevented||t.has(e)}

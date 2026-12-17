@@ -1,0 +1,1 @@
+ALTER TABLE "hoko"."users" ADD COLUMN "privy_deleted_at" timestamp with time zone;

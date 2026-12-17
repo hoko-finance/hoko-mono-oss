@@ -1,0 +1,41 @@
+{
+  "name": "@hoko/api",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/app.ts"
+  },
+  "scripts": {
+    "dev": "bun run --watch src/index.ts",
+    "start": "bun run src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hoko/credential-crypto": "workspace:*",
+    "@hoko/db": "workspace:*",
+    "@hoko/exchange-adapters": "workspace:*",
+    "@hoko/market-hours": "workspace:*",
+    "@hoko/notifications": "workspace:*",
+    "@hoko/paper-exchange": "workspace:*",
+    "@hoko/paper-venue": "workspace:*",
+    "@hoko/position-risk": "workspace:*",
+    "@hoko/price-alerts": "workspace:*",
+    "@hoko/schemas": "workspace:*",
+    "@hoko/telemetry": "workspace:*",
+    "@hoko/tpsl-domain": "workspace:*",
+    "@hono/zod-openapi": "^1.5.1",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@privy-io/server-auth": "^1.32.5",
+    "drizzle-orm": "^0.45.2",
+    "hono": "^4.12.30",
+    "ioredis": "^5.11.1",
+    "yahoo-finance2": "4.0.6",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "@types/bun": "catalog:",
+    "viem": "2.52.0"
+  }
+}

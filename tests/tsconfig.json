@@ -1,0 +1,28 @@
+{
+  // Typecheck config for the repo-root tests/. These tests import across apps
+  // (api ↔ engine) and fall under no app's include, so without this config
+  // they'd be left out of typecheck entirely — yet they're exactly the code
+  // most likely to rot quietly because "the other side changed a signature".
+  // tests itself is registered as a workspace (root package.json workspaces),
+  // so `bun run typecheck`'s `--filter '*'` picks it up automatically, with no
+  // extra command chained in the root script.
+  // Another reason to register it as a workspace: it imports @hoko/* and
+  // drizzle-orm directly, and this repo doesn't hoist dependencies to the root
+  // node_modules, so without its own package.json tests couldn't resolve them.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["bun"],
+    // DOM: web-session-expiry.test.ts pulls apps/web source into this
+    // compilation, which uses browser-side types (RequestInfo / Headers /
+    // fetch)
+    "lib": ["ESNext", "DOM"]
+  },
+  // scripts/oss-export: the root scripts/ isn't a workspace and isn't in any
+  // typecheck, so the export script and its tests ride along here (#903).
+  // Only these subdirectories: they're removed from the public edition, and
+  // the entries are deleted with them on export; listing all of ../scripts
+  // would pull in the other one-off scripts too. scripts/ci-affected (which
+  // workspaces CI typechecks) and scripts/typecheck-bun (bun check, CI's
+  // typecheck gate) ride along the same way
+  "include": ["."]
+}

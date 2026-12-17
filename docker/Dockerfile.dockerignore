@@ -1,0 +1,14 @@
+# BuildKit reads this file (next to docker/Dockerfile) instead of a root
+# .dockerignore, so the build context rules live with the stack. `**/` on
+# purpose: docker/.env holds this stack's secrets and the root .env the
+# development ones; `COPY . .` would bake either into the image.
+**/.env*
+!**/.env.example
+.git
+.claude
+**/node_modules
+**/dist
+**/.vite
+coverage
+*.log
+.DS_Store

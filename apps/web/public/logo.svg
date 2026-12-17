@@ -1,0 +1,61 @@
+<!-- 全仓标识的唯一源文件。顶栏(22px)、登录页 / 空态(52px) 直接引这一份；
+     favicon / apple-touch / PWA 那几张 PNG 与 icon.svg 都由 `bun run icons:gen`
+     从这里生成（见 scripts/gen-icons.ts）。改标识只改这个文件，然后跑一次脚本，
+     别手改那些产物——它们此前就是各自为政改出来的，pwa-maskable-512.png 一直
+     和 pwa-512.png 字节相同，等于 maskable 那条从没单独做过。
+
+     此前顶栏那枚看着糊，是四件事叠出来的，改动时逐条都别改回去：
+     1. feGaussianBlur 的辉光。stdDeviation=6 在 512 的用户坐标里只是一点微光，
+        缩到 22px 就是 0.26 CSS px 的晕，而烛体本身才 1.4 px——晕比实体还厚，
+        整枚图标糊成一团。小尺寸标识不放滤镜。
+     2. 内容只占画布中间 50%（x 从 128 到 384）。那留白是给 maskable 安全区用的，
+        但拿它当顶栏标识就等于把有效像素砍掉一半。现在内容铺到 80 ~ 432，
+        maskable 的留白改由脚本按 0.8 缩放单独生成，不再拖累其余所有尺寸。
+     3. 描边按 512 画：烛体 32、影线 10、边框 4，缩到 22px 分别是 1.4 / 0.43 / 0.17 px，
+        后两者落在一个物理像素以下，抗锯齿之后只剩灰雾。现在烛体 80、影线 22，
+        1x 屏上也还有 3.4 / 0.94 px；那圈 4px 边框直接删掉，改用背景提亮来划边界。
+     4. 行权线画在烛体之上，把最实的那几块又盖上一层糊。现在压到烛体下面。
+
+     行权线在 22px 上无论怎么调都是一道粉雾（16/24 粗、疏密几档都试过），所以按尺寸分档：
+     SVG 被 <img> 引用时自身视口就等于渲染尺寸，媒体查询因此能判出「现在被画多大」。
+     40px 以下收起来，52px 及以上照常显示。不支持这条的渲染器会退回「一直显示」，
+     也就是改动前的行为，不会更糟。栅格产物不靠这条媒体查询，脚本显式控制。 -->
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <!-- 比主题的 background 变量（#0c1014）明显亮一档：深色主题下底色和页面一样黑的话，
+           这枚方块就没有边界了。原先那圈描边干的是这件事，但它在 22px 上只是雾。 -->
+      <stop offset="0" stop-color="#181233"/>
+      <stop offset="1" stop-color="#0c0a18"/>
+    </linearGradient>
+  </defs>
+
+  <style>
+    @media (max-width: 40px) { .strike { display: none } }
+  </style>
+
+  <rect width="512" height="512" fill="url(#bg)"/>
+
+  <!-- 画面内容统一装在 #art 里：生成 maskable 图标时脚本要把内容整体缩进安全区，
+       靠的就是给这个 g 挂 transform。新增元素请放进来，别挂到它外面。 -->
+  <g id="art">
+    <!-- 期权行权线，压在烛体下面。两个数字是算出来的不是凑的：
+         长度 380 = 6×(40+28)−28，正好落在第 6 段虚线的末尾，两端不会留半截短杠；
+         y 取 236 而不是画布正中 256，是为了避开红烛影线顶端(260)——两者相切时
+         圆头描边会和虚线粘成一个「T」，而 236 既压在绿/青烛体底下，又离影线有余量。 -->
+    <line class="strike" x1="66" y1="236" x2="446" y2="236" stroke="#ff2e88"
+          stroke-width="16" stroke-dasharray="40 28" opacity="0.85"/>
+
+    <!-- 三根上行 K 线 -->
+    <g stroke-linecap="round">
+      <line x1="120" y1="260" x2="120" y2="432" stroke="#ff3b6b" stroke-width="22"/>
+      <rect x="80" y="296" width="80" height="104" rx="14" fill="#ff3b6b"/>
+
+      <line x1="256" y1="128" x2="256" y2="400" stroke="#b6ff3c" stroke-width="22"/>
+      <rect x="216" y="168" width="80" height="184" rx="14" fill="#b6ff3c"/>
+
+      <line x1="392" y1="80" x2="392" y2="300" stroke="#19f0ff" stroke-width="22"/>
+      <rect x="352" y="120" width="80" height="136" rx="14" fill="#19f0ff"/>
+    </g>
+  </g>
+</svg>

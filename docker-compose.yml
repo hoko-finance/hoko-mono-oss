@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: hoko
+      POSTGRES_PASSWORD: hoko
+      POSTGRES_DB: hoko
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:8-alpine
+    ports:
+      - '6379:6379'
+
+  # The local paper stack's own Redis (#2349, `bun run dev:api-paper`):
+  # a separate instance, not another db index on the one above — Pub/Sub is
+  # server-wide, so a paper api sharing it would receive the live engine's
+  # fan-out. Behind a profile so a plain `docker compose up -d` is unchanged;
+  # `docker compose up -d redis-paper` starts it (naming a service enables
+  # its profile). Loopback only, like the paper server's
+  redis-paper:
+    image: redis:8-alpine
+    profiles: ['paper']
+    ports:
+      - '127.0.0.1:6380:6379'
+
+volumes:
+  pgdata:

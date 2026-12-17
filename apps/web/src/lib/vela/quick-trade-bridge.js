@@ -1,0 +1,2 @@
+/*! Hoko — compiled output; the source is not public. Elastic License 2.0, see LICENSE at the repository root. Built on Vela (@luxalgo/vela, Apache-2.0): see apps/web/public/licenses/vela/. */
+import{useEffect as r}from"react";import{create as t}from"zustand";export const useQuickTradeBridge=t(()=>({form:void 0}));export function usePublishQuickTradeForm(e){r(()=>{useQuickTradeBridge.setState({form:e})});r(()=>()=>useQuickTradeBridge.setState({form:void 0}),[])}export function useQuickTradeForm(){return useQuickTradeBridge((e)=>e.form)}

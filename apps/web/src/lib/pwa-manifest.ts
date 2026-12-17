@@ -1,0 +1,149 @@
+// Relative path rather than `@/`: vite.config.ts imports this file at build
+// time, before vite's path aliases exist
+import { LANG_TAG, type Lang } from '../i18n/lang';
+import { messages } from '../i18n/messages';
+
+/**
+ * The PWA manifest entries that vary by language: description, `lang`, and the
+ * shortcuts in the Dock / desktop icon context menu.
+ *
+ * ## Why "one manifest per language"
+ *
+ * The manifest is a build artifact and never goes through `t()`: shortcut names
+ * are read by the OS straight from the manifest and rendered outside our page.
+ * The only localization mechanism in the manifest spec is `name_localized`
+ * (Chrome / Edge 148+), but it follows the **browser language**, not the
+ * account's language setting, and Safari doesn't support it. So one manifest
+ * is emitted per language, and at page startup `<link rel="manifest">` is
+ * pointed at the one for the current language (hooks/use-lang.ts) — that's
+ * the one the browser reads when installing or updating the PWA.
+ *
+ * ## When installed apps follow along
+ *
+ * Depends on whether the browser **re-reads** the manifest:
+ * - Chrome / Edge re-fetch the manifest at app launch (throttled to about once
+ *   a day), so shortcut changes take effect silently;
+ * - Safari "添加到程序坞" (Add to Dock) web apps, as far as we know, only read
+ *   the manifest at the moment they're added; changing the language later
+ *   doesn't refresh the context menu — remove from the Dock and add again.
+ *
+ * Copy comes from the web dictionary (shell domain); the manifest and the UI
+ * share one source, no separate Chinese/English copy.
+ */
+export function localizedManifest(lang: Lang, paper = false) {
+  const shortcuts = [
+    { name: messages['shell-options'][lang], url: '/options' },
+    { name: messages['shell-nav-perps'][lang], url: '/perps' },
+    {
+      name: messages['shell-shortcut-notifications'][lang],
+      url: '/notifications',
+    },
+  ];
+  return {
+    description: paper
+      ? messages['paper-app-description'][lang]
+      : messages['shell-app-description'][lang],
+    lang: LANG_TAG[lang],
+    // The paper backend trades perps only and redirects /options away
+    // (host-edition.tsx), so its manifest doesn't offer it
+    shortcuts: paper
+      ? shortcuts.filter((s) => s.url !== '/options')
+      : shortcuts,
+  };
+}
+
+/**
+ * The manifest's icon list. One builder for both hosts so the paper set
+ * can't drift from the live one in sizes or purposes; the paper files are
+ * the same art with the paper mark, generated with a `paper-` prefix by
+ * `bun run icons:gen` (scripts/gen-icons.ts)
+ */
+export function manifestIcons(prefix: '' | 'paper-' = '') {
+  return [
+    {
+      src: `/${prefix}pwa-192.png`,
+      sizes: '192x192',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: `/${prefix}pwa-512.png`,
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    // maskable gets its own entry rather than merging with any: the merged
+    // form (purpose: 'any maskable') makes Android crop the padded icon again
+    {
+      src: `/${prefix}pwa-maskable-512.png`,
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'maskable',
+    },
+  ];
+}
+
+/**
+ * The paper host's short name (#1926): PWA short_name, iOS home-screen
+ * title, the chart's brand line. Was "Hoko Paper"; since 2026-12-08 the same
+ * "Hoko Terminal" as live (user's call: the product is one terminal, paper is
+ * a mode of it — the paper icon, the full name and the status bar's
+ * 「（paper模式）」 still tell the two apart). The same in both languages. Here rather than in lib/product-brand.ts because vite.config.ts reads
+ * this file at build time (no `@/` there); product-brand re-exports it
+ */
+export const PAPER_SHORT_NAME = 'Hoko Terminal';
+
+/**
+ * What the paper host's manifest changes on top of the live one (#1926):
+ * name, short name, icons, and the language-dependent part above. Everything
+ * else (`id`, scope, display, colors…) is the same object in vite.config.ts,
+ * so there is one manifest definition, not two hand-kept copies.
+ *
+ * `id: '/'` stays: it resolves against the manifest's own origin, and the
+ * paper origin is a different one, so the two install as two apps.
+ */
+export function paperManifest(lang: Lang) {
+  return {
+    name: messages['paper-brand-name'][lang],
+    short_name: PAPER_SHORT_NAME,
+    icons: manifestIcons('paper-'),
+    ...localizedManifest(lang, true),
+  };
+}
+
+/**
+ * Language of the default manifest: the `<link rel="manifest">` injected into
+ * index.html points to it, and it's what readers get before JS reaches
+ * useApplyLang, or readers that don't run JS at all (crawlers, some browsers'
+ * install pre-checks). English, matching the product's default language
+ * (detectLang in i18n/lang.ts).
+ */
+export const DEFAULT_MANIFEST_LANG: Lang = 'en';
+
+/**
+ * Manifest filename per language (relative to the site root). The default
+ * language's file is generated by vite-plugin-pwa, which also injects
+ * `<link rel="manifest">` into index.html; other languages are emitted by the
+ * `localizedManifests` plugin in vite.config.ts. The default one holds the old
+ * `manifest.webmanifest` URL: installed apps and cached old pages point to it.
+ */
+export const MANIFEST_FILE: Record<Lang, string> = {
+  en: 'manifest.webmanifest',
+  zh: 'manifest.zh.webmanifest',
+};
+
+/**
+ * The paper host's manifests (#1926): one per language as above, emitted
+ * next to the live ones by the same build (vite.config.ts); the page points
+ * `<link rel="manifest">` at these on the paper host (lib/host-document.ts,
+ * hooks/use-lang.ts). The live file names above are untouched
+ */
+export const PAPER_MANIFEST_FILE: Record<Lang, string> = {
+  en: 'manifest-paper.webmanifest',
+  zh: 'manifest-paper.zh.webmanifest',
+};
+
+/** The manifest file this host and language read */
+export function manifestFile(lang: Lang, paper: boolean): string {
+  return (paper ? PAPER_MANIFEST_FILE : MANIFEST_FILE)[lang];
+}

@@ -1,0 +1,258 @@
+# Hoko Terminal from prebuilt images: no source code, no build.
+#
+# Published with every release as `docker-compose.yml`, next to `env.example`
+# (README, "Run it with Docker" -> "Prebuilt images"):
+#
+#   docker compose up -d       start (http://localhost:8080, HOKO_PORT in .env)
+#   docker compose pull && docker compose up -d --remove-orphans     update
+#
+# Images: ghcr.io/hoko-finance/hoko-mono-oss-{server,gateway}, tag
+# HOKO_VERSION (default latest; pin a version such as 1.2.0, or sha-<7 chars>
+# to roll back). Both images always share one tag.
+#
+# The same stack as docker/compose.yml (the from-source one), with the same
+# HOKO_SERVICES (live / paper / both, through COMPOSE_PROFILES in .env), the
+# same databases, Redis servers and master keys per kind; only images are
+# pulled instead of built, and there is no second (green) slot: an update
+# here restarts api / engine in place, a few seconds without service.
+# docker/compose.yml documents why each setting is what it is; keep the two
+# files in step.
+#
+# Project, service and volume names match docker/compose.yml on purpose, so
+# one install can move between the two with its data:
+# - prebuilt -> from source: put this .env into the clone as docker/.env and
+#   run ./docker/update.sh; it finds api-blue / engine-blue running and rolls
+#   them over to its green slot as on any update. Under other names it would
+#   start its own api on the same port and a second engine next to these.
+# - from source -> prebuilt: `--remove-orphans` on the first `up` removes a
+#   green slot update.sh left running (a second engine otherwise).
+name: hoko
+
+x-images:
+  server: &server-image ${HOKO_REGISTRY:-ghcr.io/hoko-finance}/hoko-mono-oss-server:${HOKO_VERSION:-latest}
+  gateway: &gateway-image ${HOKO_REGISTRY:-ghcr.io/hoko-finance}/hoko-mono-oss-gateway:${HOKO_VERSION:-latest}
+
+x-server: &server
+  image: *server-image
+  restart: unless-stopped
+
+# .env holds HOKO_-prefixed keys only; this is where they become the
+# variables api / engine read (docker/compose.yml has the reasons)
+x-common-env: &common-env
+  NODE_ENV: production
+  AUTH_MODE: ${HOKO_AUTH_MODE:-local}
+  PRIVY_APP_ID: ${HOKO_PRIVY_APP_ID:-}
+  PRIVY_APP_SECRET: ${HOKO_PRIVY_APP_SECRET:-}
+  PRIVY_VERIFICATION_KEY: ${HOKO_PRIVY_VERIFICATION_KEY:-}
+  TRUST_PROXY: ${HOKO_TRUST_PROXY:-}
+  TELEMETRY_DISABLED: '1'
+  CORS_ORIGINS: http://localhost:${HOKO_PORT:-8080},http://127.0.0.1:${HOKO_PORT:-8080},${HOKO_PUBLIC_ORIGIN:-}
+  HOKO_PUBLIC_ORIGIN: ${HOKO_PUBLIC_ORIGIN:-}
+  HOKO_LOCAL_ORIGIN: http://localhost:${HOKO_PORT:-8080}
+
+x-live-env: &live-env
+  <<: *common-env
+  HOKO_PAPER: ''
+  DATABASE_URL: postgres://hoko:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (README, "Prebuilt images")}@postgres:5432/hoko
+  REDIS_URL: redis://redis:6379
+  # Not `:?`: paper alone must start without it; the server entrypoint
+  # refuses a live process with an empty key and says why
+  CREDENTIALS_MASTER_KEY: ${HOKO_MASTER_KEY:-}
+
+x-paper-env: &paper-env
+  <<: *common-env
+  HOKO_PAPER: '1'
+  DATABASE_URL: postgres://hoko:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (README, "Prebuilt images")}@postgres:5432/hoko_paper
+  REDIS_URL: redis://redis-paper:6379
+  CREDENTIALS_MASTER_KEY: ${HOKO_PAPER_MASTER_KEY:-}
+  PAPER_ALLOWED_EMAILS: ${HOKO_PAPER_ALLOWED_EMAILS:-}
+
+x-api: &api
+  <<: *server
+  # On the gateway's network: the api listens on loopback only (which
+  # AUTH_MODE=local requires) and nginx reaches it at 127.0.0.1, on the
+  # ports the gateway entrypoint expects (live 3001, paper 3011)
+  network_mode: service:gateway
+  command: ['api']
+  healthcheck:
+    test:
+      - CMD
+      - bun
+      - -e
+      - "fetch('http://127.0.0.1:'+process.env.PORT+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+    interval: 5s
+    timeout: 3s
+    retries: 24
+
+x-engine: &engine
+  <<: *server
+  command: ['engine']
+  healthcheck:
+    test: ['CMD', 'hoko-server', 'engine-health']
+    interval: 15s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    command: ['postgres', '-c', 'max_connections=200']
+    environment:
+      POSTGRES_USER: hoko
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (README, "Prebuilt images")}
+      POSTGRES_DB: hoko
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U hoko -d hoko']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # ---------- live ----------
+
+  redis:
+    image: redis:8-alpine
+    profiles: [live, both]
+    restart: unless-stopped
+    command: ['redis-server', '--save', '', '--appendonly', 'no', '--maxmemory-policy', 'noeviction']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *server
+    profiles: [live, both]
+    command: ['migrate']
+    restart: 'no'
+    environment:
+      <<: *live-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api-blue:
+    <<: *api
+    profiles: [live, both]
+    environment:
+      <<: *live-env
+      HOST: 127.0.0.1
+      PORT: '3001'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+
+  engine-blue:
+    <<: *engine
+    profiles: [live, both]
+    environment:
+      <<: *live-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # ---------- paper ----------
+
+  redis-paper:
+    image: redis:8-alpine
+    profiles: [paper, both]
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes', '--appendfsync', 'everysec', '--maxmemory-policy', 'noeviction']
+    volumes:
+      - redisdata-paper:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  paper-db:
+    image: postgres:18-alpine
+    profiles: [paper, both]
+    restart: 'no'
+    environment:
+      PGHOST: postgres
+      PGUSER: hoko
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (README, "Prebuilt images")}
+    command:
+      - sh
+      - -c
+      - >-
+        psql -d hoko -tAc "SELECT 1 FROM pg_database WHERE datname = 'hoko_paper'" | grep -q 1
+        || createdb hoko_paper
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  migrate-paper:
+    <<: *server
+    profiles: [paper, both]
+    command: ['migrate']
+    restart: 'no'
+    environment:
+      <<: *paper-env
+    depends_on:
+      paper-db:
+        condition: service_completed_successfully
+
+  api-paper-blue:
+    <<: *api
+    profiles: [paper, both]
+    environment:
+      <<: *paper-env
+      HOST: 127.0.0.1
+      PORT: '3011'
+    depends_on:
+      migrate-paper:
+        condition: service_completed_successfully
+      redis-paper:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+
+  engine-paper-blue:
+    <<: *engine
+    profiles: [paper, both]
+    environment:
+      <<: *paper-env
+    depends_on:
+      migrate-paper:
+        condition: service_completed_successfully
+      redis-paper:
+        condition: service_healthy
+
+  # ---------- always ----------
+
+  gateway:
+    image: *gateway-image
+    restart: unless-stopped
+    environment:
+      HOKO_SERVICES: ${HOKO_SERVICES:-live}
+      HOKO_AUTH_MODE: ${HOKO_AUTH_MODE:-local}
+      HOKO_PRIVY_APP_ID: ${HOKO_PRIVY_APP_ID:-}
+      HOKO_BRANDFETCH_CLIENT_ID: ${HOKO_BRANDFETCH_CLIENT_ID:-}
+      # Each new image publishes its frontend into the web volume as a new
+      # release at start; the previous ones stay for pages still holding
+      # an older index.html (their lazily loaded files would 404 otherwise)
+      HOKO_WEB_RELEASES: '1'
+    ports:
+      - '${HOKO_BIND:-127.0.0.1}:${HOKO_PORT:-8080}:80'
+    volumes:
+      - web:/srv/web
+      - gateway-state:/etc/nginx/hoko-state
+
+volumes:
+  pgdata:
+  redisdata-paper:
+  web:
+  gateway-state:

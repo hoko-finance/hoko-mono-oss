@@ -1,0 +1,27 @@
+{
+  "name": "@hoko/tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@hoko/db": "workspace:*",
+    "@hoko/exchange-adapters": "workspace:*",
+    "@hoko/notifications": "workspace:*",
+    "@hoko/paper-exchange": "workspace:*",
+    "@hoko/paper-venue": "workspace:*",
+    "@hoko/price-alerts": "workspace:*",
+    "@hoko/schemas": "workspace:*",
+    "@hoko/tpsl-domain": "workspace:*",
+    "drizzle-orm": "^0.45.2",
+    "hono": "^4.12.30"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

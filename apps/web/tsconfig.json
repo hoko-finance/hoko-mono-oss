@@ -1,0 +1,27 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    // vite-plugin-pwa/react provides the types for
+    // `virtual:pwa-register/react` (used by lib/pwa.ts)
+    "types": ["vite/client", "vite-plugin-pwa/react"],
+    // The second entry is **not redundant**, don't delete it (Issue #304):
+    // tsc resolves relative paths in paths against "the directory of the
+    // config that declares them" (= apps/web, matching the first entry),
+    // while bun, when this config has `extends`, wrongly resolves against
+    // **the inherited config's** directory (= repo root), which only the
+    // second entry matches. Delete it and running `bun test` at the repo root
+    // makes `apps/web/src/**/*.test.tsx` fail wholesale with "Cannot find
+    // module '@/…'" (the component tree uses the `@/` alias everywhere).
+    // Not fixed with `baseUrl`: TypeScript 7 removed that option (TS5102).
+    "paths": {
+      "@/*": ["./src/*", "./apps/web/src/*"]
+    }
+  },
+  "include": ["src", "vite.config.ts"],
+  // The Service Worker runs in the worker global scope, not the DOM, so it
+  // has its own tsconfig.worker.json: the WebWorker and DOM libs share many
+  // same-named declarations, which inevitably collide in one compilation unit
+  "exclude": ["src/sw.ts"]
+}

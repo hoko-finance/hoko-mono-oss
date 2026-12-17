@@ -1,0 +1,854 @@
+// Biome 2.5.7 — the repo's single lint / format config (.jsonc so we can write
+// down the "why").
+//
+// Principles:
+// 1. **Zero warnings**. Every rule is either error or off; a rule with hits we
+//    can't fix yet is not left on as "warn" — warnings drown out new issues,
+//    which is the same as not enabling it. To enable one, clear the backlog
+//    first.
+// 2. Rules come in four layers: ① the Biome recommended preset; ② general
+//    TypeScript / React best practices (zero hits or auto-fixable, straight
+//    to error); ③ **repo boundaries** (noRestrictedImports: AGENTS.md's
+//    security boundaries locked by lint, not by memory); ④ per-directory
+//    relaxations (scripts / tests / third-party copies).
+// 3. Rules evaluated but **not enabled**, with reasons, are listed at the end
+//    of this file; don't re-evaluate them.
+{
+  "$schema": "https://biomejs.dev/schemas/2.5.7/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/build",
+      "!**/node_modules",
+      "!packages/db/drizzle",
+      "!apps/web/public",
+      "!.claude/worktrees",
+      "!bun.lock",
+      "!apps/web/src/lib/vela"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 80
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "jsxQuoteStyle": "single"
+    }
+  },
+  "css": {
+    "parser": {
+      // Tailwind 4 directives such as @theme / @utility / @custom-variant
+      "tailwindDirectives": true
+    }
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "linter": {
+    "enabled": true,
+    // react domain: useExhaustiveDependencies / useHookAtTopLevel /
+    // noArrayIndexKey etc. are auto-enabled only in packages that depend on
+    // react; enable them explicitly so a package missing the dependency
+    // doesn't silently lose coverage.
+    // test domain: noFocusedTests / noSkippedTests (bun:test isn't on Biome's
+    // auto-detection list).
+    "domains": {
+      "react": "recommended",
+      "test": "recommended"
+    },
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        // These are only warn in the recommended preset; this repo uses them as
+        // error (see "zero warnings" in the file header)
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error",
+        "noUnusedFunctionParameters": "error",
+        "noUnusedPrivateClassMembers": "error",
+        // React
+        "useExhaustiveDependencies": "error",
+        "useHookAtTopLevel": "error",
+        // A component defined inside a component is a new type on every
+        // render: the whole subtree remounts and loses state
+        "noNestedComponentDefinitions": "error",
+        // A static id collides in the DOM when the same component renders
+        // twice (generate label/htmlFor ids with useId)
+        "useUniqueElementIds": "error"
+      },
+      "style": {
+        // Off: noUncheckedIndexedAccess is on repo-wide, and `!` after an
+        // indexed read is a common, intentional idiom (writing `?? fail()`
+        // would obscure the "this cannot be empty" assertion).
+        "noNonNullAssertion": "off",
+        // TypeScript
+        // Same direction as verbatimModuleSyntax; types only in type positions
+        "useImportType": "error",
+        "useExportType": "error",
+        "noNamespace": "error",
+        // A TS enum is a runtime object + reverse mapping, a second source of
+        // truth next to Zod's z.enum / literal unions; the repo has zero enums,
+        // keep it that way
+        "noEnum": "error",
+        "noInferrableTypes": "error",
+        "useAsConstAssertion": "error",
+        "useDefaultParameterLast": "error",
+        "useShorthandFunctionType": "error",
+        "useConsistentBuiltinInstantiation": "error",
+        // JS idioms
+        "useConst": "error",
+        "useNodejsImportProtocol": "error", // `node:fs` rather than `fs`
+        "useExponentiationOperator": "error",
+        "useNumberNamespace": "error", // Number.parseFloat / Number.NaN
+        "noUselessElse": "error",
+        "useCollapsedElseIf": "error",
+        "noYodaExpression": "error",
+        // React / JSX
+        "useSelfClosingElements": "error",
+        "useFragmentSyntax": "error",
+        // Named exports only: routes, components and utilities line up by name,
+        // and a default export drifts on rename.
+        // Exceptions (config files, third-party copies) are relaxed in
+        // overrides.
+        "noDefaultExport": "error",
+        // Config may only be read from each app's env.ts (parsed by Zod);
+        // scattered process.env reads are why "is this variable actually
+        // set?" can never be answered. Exceptions in overrides.
+        "noProcessEnv": "error",
+        // Repo security boundary (AGENTS.md): only api / engine may touch
+        // exchanges and plaintext keys. Ban everything exchange-related at the
+        // root, then relax / tighten per directory in overrides.
+        // @hoko/paper-exchange (paper trading's matching / margin core, #1896)
+        // rides the same allowlist: only api / engine compute paper fills;
+        // every override below that lists paths repeats it.
+        // @hoko/paper-venue (paper storage layer, #1897) rides it as well;
+        // `@hoko/db/paper` (the paper_* tables) is narrower still: only
+        // packages/paper-venue may import it — not even api / engine, so
+        // the wallet lock and idempotency keys cannot be bypassed.
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "@hoko/exchange-adapters": "只有 api 与 engine 能碰交易所（AGENTS.md 安全边界）。",
+              "@hoko/paper-exchange": "模拟盘撮合核心只给 api / engine 用（#1896）：别处各算一套保证金与成交，口径必然漂移。",
+              "@hoko/paper-venue": "模拟盘存储层只给 api / engine 用（#1897）：别处直接写 paper_* 账本会绕过钱包锁与幂等键。",
+              "@hoko/db/paper": "paper_* 表只许 @hoko/paper-venue 读写（#1897）：别处直接碰会绕过钱包锁与幂等键。",
+              "@hoko/credential-crypto": "只有 api 与 engine 能加解密用户 API Key（AGENTS.md 安全边界）。",
+              "ccxt": "只有 api 与 engine 能碰交易所（AGENTS.md 安全边界）。"
+            },
+            "patterns": [
+              {
+                // Relative paths bypassing package names (#683): `paths` only
+                // matches bare specifiers, so `../../api/src/lib/crypto` used
+                // to get through unchecked
+                "group": [
+                  "**/exchange-adapters/**",
+                  "**/paper-exchange/**",
+                  "**/paper-venue/**",
+                  "**/schema/paper",
+                  "**/credential-crypto/**",
+                  "**/api/src/**",
+                  "**/engine/src/**"
+                ],
+                "message": "只有 api 与 engine 能碰交易所与明文 Key；也别用相对路径绕过包边界（AGENTS.md）。"
+              },
+              {
+                // Hosted / open-source boundary (epic #891, #897): files in
+                // `src/cloud/` import siblings as `./x`, `../x` with no cloud
+                // segment in the path, so this only catches imports "reaching
+                // into cloud from outside". The same group in the overrides
+                // below means the same thing; change one, change all
+                "group": [
+                  "**/cloud",
+                  "**/cloud/**",
+                  "@hoko/*/cloud",
+                  "@hoko/*/cloud/**"
+                ],
+                "message": "开源路径不许 import 商业代码（`src/cloud/`、`@hoko/*/cloud`）：源码公开版导出时整个 cloud/ 被剔除（epic #891，#897）。接缝文件在 import 行上 biome-ignore 并写明「接缝」。"
+              }
+            ]
+          }
+        }
+      },
+      "suspicious": {
+        "noExplicitAny": "error", // relaxed for scripts / tests, see overrides
+        // Intentional uses get a biome-ignore stating the reason (precedents
+        // exist)
+        "noArrayIndexKey": "error",
+        "noEvolvingTypes": "error",
+        "noVar": "error",
+        // Circular module dependencies: Bun silently yields undefined, and the
+        // failure surfaces far from the root cause
+        "noImportCycles": "error",
+        // React 19 passes ref directly as a prop; forwardRef is the old way
+        "noReactForwardRef": "error",
+        // console.log is only for server processes (api / engine / jobs) —
+        // there console is hijacked by @hoko/telemetry as the log sink. The
+        // frontend and shared packages keep only warn / error / info / debug.
+        "noConsole": {
+          "level": "error",
+          "options": { "allow": ["warn", "error", "info", "debug"] }
+        },
+        // A same-named variable shadowing an outer one: this repo got bitten by
+        // `(t) => t.id` shadowing i18n's `t()` — once shadowed, `t('…')` in
+        // that scope is a data row, not the translation function, and whoever
+        // edits the copy only finds out at runtime. Off for scripts / tests in
+        // overrides (in linear scripts a same-named parameter such as
+        // `cancel(algoId)` is natural, not a hazard).
+        "noShadow": "error"
+      },
+      "complexity": {
+        // Both forEach and for-of are used in this repo; not worth changing
+        // 100 sites for stylistic consistency
+        "noForEach": "off",
+        "useOptionalChain": "error"
+      },
+      "performance": {
+        "noAccumulatingSpread": "error", // spread-accumulating reduce is O(n²)
+        "noDelete": "error",
+        // Three rules off: `import * as React` is how shadcn components are
+        // written; packages/*'s index.ts is the package's public surface, so
+        // barrel / `export *` is intentional
+        "noNamespaceImport": "off",
+        "noBarrelFile": "off",
+        "noReExportAll": "off"
+      },
+      "nursery": {
+        // Two type-aware rules (nursery, but every hit is a real problem):
+        // an unhandled Promise in the trading path = a silently dropped order;
+        // `void p` marks an intentional non-await
+        "noFloatingPromises": "error",
+        // A switch over a literal union must be exhaustive; one over an open
+        // string needs a default
+        "useExhaustiveSwitchCases": "error",
+        // Tailwind class sorting. The 703 existing sites were fixed in one
+        // pass with `--write --unsafe` (#228).
+        // **Two places where it breaks things**:
+        //
+        // One is cn(): `cn()` = `twMerge(clsx(…))`, and twMerge resolves
+        // conflicting classes in one string as "last one wins", so reordering
+        // changes the winner (order inside a plain class attribute has nothing
+        // to do with the CSS cascade; any order is the same). The 703 sites
+        // were verified like this; follow it for any future mass reorder:
+        //   1. Pair up every string literal before and after sorting by
+        //      position; the multisets of words must match;
+        //   2. For those inside cn / clsx / cva / twMerge arguments (56 at the
+        //      time), the classes surviving `twMerge(before) `and
+        //      `twMerge(after)` must be the same set;
+        //   3. Safety net: run `vite build` once per frontend app; the output
+        //      CSS must be byte-identical (both were at the time).
+        //
+        // The other is **seams in string concatenation** — the three checks
+        // above are blind to it, which is how #343 slipped through: the rule
+        // removes the trailing space of a literal as a sorting issue, so
+        // `'a b ' + (c ? 'd' : 'e')` becomes `'a b' + (…)`, gluing the last
+        // class to the first conditional one into the invalid token `bd`, and
+        // neither takes effect (the vertical padding and border color of the
+        // binding page's inputs vanished wholesale this way). Check 3 can't
+        // catch it: Tailwind scans the source text, `py-2.5` is still there,
+        // and the generated CSS is identical; what breaks is the class string
+        // in the runtime DOM.
+        // Adding the space back doesn't work either — the rule errors on it
+        // immediately and the next `--unsafe` removes it again.
+        // The fix is not to build class names with `+`; pass comma-separated
+        // arguments to `cn()`. The check is locked in
+        // `tests/classname-concat.test.ts` (zero gluing repo-wide + two probe
+        // self-checks).
+        "useSortedClasses": "error"
+      }
+    }
+  },
+  "overrides": [
+    // ---------- Boundaries: relax / tighten per directory ----------
+    {
+      // api / engine are the only two places allowed to touch exchanges;
+      // console is their log sink. The one thing still closed to them is
+      // the paper_* tables: they go through @hoko/paper-venue (#1897)
+      "includes": ["apps/api/**", "apps/engine/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@hoko/db/paper": "paper_* 表只许 @hoko/paper-venue 读写（#1897）：别处直接碰会绕过钱包锁与幂等键。"
+                },
+                "patterns": [
+                  {
+                    "group": ["**/schema/paper"],
+                    "message": "paper_* 表只许 @hoko/paper-venue 读写（#1897）：别处直接碰会绕过钱包锁与幂等键。"
+                  }
+                ]
+              }
+            }
+          },
+          "suspicious": { "noConsole": "off" }
+        }
+      }
+    },
+    {
+      // Hosted / open-source boundary for api / engine (epic #891, #897).
+      // Biome overrides **replace** a rule's options wholesale rather than
+      // merging (verified on 2.5.7), and the previous entry is empty, so this
+      // is a separate entry: the cloud boundary applies only to files in
+      // includes, and the exemption (the `!` line) falls back to the previous
+      // entry's allow-all.
+      //
+      // The only exemption is `apps/api/src/cloud/**` (#899: invites, fee-share
+      // payouts, broker fee share and the jobs internal endpoints all live
+      // there, and the whole directory is stripped on export). Open-source
+      // paths reach hosted logic only through two seams: `src/cloud-routes.ts`
+      // (mounts hosted routes) and `src/cloud-hooks.ts` (hooks in binding /
+      // user creation / auth), which biome-ignore on the import line and say
+      // "接缝" (seam); the sibling `.oss.ts` is the empty implementation after
+      // export.
+      // Don't add an allowlist here — new hosted code goes straight into
+      // cloud/, and if the open-source side needs to call it, add a hook.
+      "includes": ["apps/api/src/**", "apps/engine/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                // Copied from the previous entry (options are replaced
+                // wholesale); keep the two in sync
+                "paths": {
+                  "@hoko/db/paper": "paper_* 表只许 @hoko/paper-venue 读写（#1897）：别处直接碰会绕过钱包锁与幂等键。"
+                },
+                "patterns": [
+                  {
+                    "group": ["**/schema/paper"],
+                    "message": "paper_* 表只许 @hoko/paper-venue 读写（#1897）：别处直接碰会绕过钱包锁与幂等键。"
+                  },
+                  {
+                    "group": [
+                      "**/cloud",
+                      "**/cloud/**",
+                      "@hoko/*/cloud",
+                      "@hoko/*/cloud/**"
+                    ],
+                    "message": "开源路径不许 import 商业代码（`src/cloud/`、`@hoko/*/cloud`）：源码公开版导出时整个 cloud/ 被剔除（epic #891，#897）。接缝文件在 import 行上 biome-ignore 并写明「接缝」。"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      // The adapter package itself may of course import ccxt (currently **zero
+      // imports**; all three exchanges are native implementations — this
+      // override is the opening left for a new exchange's first version, see
+      // the last item of the root AGENTS.md and Discussion #365)
+      // @hoko/paper-exchange stays blocked here too: the paper client (#1898)
+      // lives in api / engine `src/paper/`, not in the adapter package, so
+      // the venue adapters never grow a second pricing path
+      "includes": ["packages/exchange-adapters/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@hoko/paper-exchange": "模拟盘撮合核心只给 api / engine 用（#1896）：别处各算一套保证金与成交，口径必然漂移。",
+                  "@hoko/paper-venue": "模拟盘存储层只给 api / engine 用（#1897）：别处直接写 paper_* 账本会绕过钱包锁与幂等键。",
+                  "@hoko/db/paper": "paper_* 表只许 @hoko/paper-venue 读写（#1897）：别处直接碰会绕过钱包锁与幂等键。"
+                },
+                "patterns": [
+                  {
+                    // Relative-path bypass (#683)
+                    "group": [
+                      "**/paper-exchange/**",
+                      "**/paper-venue/**",
+                      "**/schema/paper"
+                    ],
+                    "message": "模拟盘撮合核心只给 api / engine 用（#1896）：别处各算一套保证金与成交，口径必然漂移。"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      // Hosted / open-source boundary for the adapter package (#897): the
+      // broker fee-share fetch lives in src/cloud/, and open-source adapters
+      // must not import it back. A separate entry for the same reason as the
+      // api / engine one above (options are replaced wholesale)
+      "includes": ["packages/exchange-adapters/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                // Copied from the previous entry (options are replaced
+                // wholesale); keep the two in sync
+                "paths": {
+                  "@hoko/paper-exchange": "模拟盘撮合核心只给 api / engine 用（#1896）：别处各算一套保证金与成交，口径必然漂移。",
+                  "@hoko/paper-venue": "模拟盘存储层只给 api / engine 用（#1897）：别处直接写 paper_* 账本会绕过钱包锁与幂等键。",
+                  "@hoko/db/paper": "paper_* 表只许 @hoko/paper-venue 读写（#1897）：别处直接碰会绕过钱包锁与幂等键。"
+                },
+                "patterns": [
+                  {
+                    // Relative-path bypass (#683)
+                    "group": [
+                      "**/paper-exchange/**",
+                      "**/paper-venue/**",
+                      "**/schema/paper"
+                    ],
+                    "message": "模拟盘撮合核心只给 api / engine 用（#1896）：别处各算一套保证金与成交，口径必然漂移。"
+                  },
+                  {
+                    "group": [
+                      "**/cloud",
+                      "**/cloud/**",
+                      "@hoko/*/cloud",
+                      "@hoko/*/cloud/**"
+                    ],
+                    "message": "开源路径不许 import 商业代码（`src/cloud/`、`@hoko/*/cloud`）：源码公开版导出时整个 cloud/ 被剔除（epic #891，#897）。接缝文件在 import 行上 biome-ignore 并写明「接缝」。"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      // Frontend: never touches the database / secrets / server SDKs; UI
+      // primitives all come through @hoko/ui (shadcn)
+      "includes": ["apps/web/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@hoko/db": "web 永远不接触数据库与密钥（AGENTS.md）。",
+                  "@hoko/exchange-adapters": "web 永远不接触交易所与密钥（AGENTS.md）。",
+                  "@hoko/paper-exchange": "模拟盘撮合核心只给 api / engine 用（#1896）：别处各算一套保证金与成交，口径必然漂移。",
+                  "@hoko/paper-venue": "模拟盘存储层只给 api / engine 用（#1897）：别处直接写 paper_* 账本会绕过钱包锁与幂等键。",
+                  "@hoko/db/paper": "paper_* 表只许 @hoko/paper-venue 读写（#1897）：别处直接碰会绕过钱包锁与幂等键。",
+                  "@hoko/credential-crypto": "web 永远不接触交易所与密钥（AGENTS.md）。",
+                  "@hoko/notifications": "出站通知（Telegram / Web Push）是服务端的事。",
+                  "ioredis": "web 没有 Redis。",
+                  "posthog-node": "前端上报走 posthog-js（lib/telemetry.ts）。",
+                  "radix-ui": "UI 基元统一从 @hoko/ui 取（shadcn 封装），不直接用 Radix。",
+                  "cn": "类名合并用 @hoko/ui 导出的 cn，别引 shadcn 的 `cn` 包（#229）。"
+                },
+                "patterns": [
+                  {
+                    "group": ["@radix-ui/*"],
+                    "message": "UI 基元统一从 @hoko/ui 取（shadcn 封装），不直接用 Radix。"
+                  },
+                  {
+                    // Relative paths bypassing package names (#683): `paths`
+                    // only matches bare specifiers
+                    "group": [
+                      "**/exchange-adapters/**",
+                      "**/paper-exchange/**",
+                      "**/paper-venue/**",
+                      "**/schema/paper",
+                      "**/credential-crypto/**",
+                      "**/api/src/**",
+                      "**/engine/src/**"
+                    ],
+                    "message": "web 永远不接触交易所与密钥，也不许用相对路径 import 服务端源码（AGENTS.md）。"
+                  },
+                  {
+                    // packages/ui's exports subpaths exist for the shadcn CLI
+                    // to resolve aliases (#229), not for apps: bypassing
+                    // index.ts hides which primitives are already public
+                    "group": ["@hoko/ui/**"],
+                    "message": "从 @hoko/ui 根入口取；新基元先在 packages/ui/src/index.ts 导出。"
+                  },
+                  {
+                    // TradingView Advanced Charts is licensed by application
+                    // and can't go into the public repo (#896, epic #891):
+                    // integration code lives in lib/tv/, the library in
+                    // public/charting_library, both stripped by `oss:export`.
+                    // Open-source paths may use it only through the seam
+                    // lib/chart-edition.ts (overwritten by .oss.ts on export),
+                    // or the export would keep an import pointing at a missing
+                    // directory. Exemption in the next override
+                    "group": [
+                      "@/lib/tv/**",
+                      "**/lib/tv/**",
+                      "./tv/**",
+                      "**/charting_library/**",
+                      "**/charting-library.lock.json"
+                    ],
+                    "message": "TradingView 只经 lib/chart-edition.ts 接缝使用（#896）：lib/tv/ 与 charting_library 在开源版里不存在。"
+                  },
+                  {
+                    // Hosted / open-source boundary (#897 / #900). Frontend
+                    // hosted code lives in apps/web/src/cloud/ (exemption in a
+                    // later override); open-source paths use it only through
+                    // the seams src/edition.tsx, lib/api-edition.ts and
+                    // i18n/messages/edition.ts, with biome-ignore on the import
+                    // line
+                    "group": [
+                      "**/cloud",
+                      "**/cloud/**",
+                      "@hoko/*/cloud",
+                      "@hoko/*/cloud/**"
+                    ],
+                    "message": "开源路径不许 import 商业代码（`src/cloud/`、`@hoko/*/cloud`）：源码公开版导出时整个 cloud/ 被剔除（epic #891，#897）。接缝文件在 import 行上 biome-ignore 并写明「接缝」。"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      // Exemption from the TradingView boundary (end of the previous
+      // override): lib/tv/ itself and the single seam's hosted file. Biome
+      // overrides **replace** a rule's options wholesale rather than merging
+      // (verified: with only the TV group written, @radix-ui / @hoko/db stopped
+      // being reported), so the previous entry's paths and other patterns are
+      // copied verbatim here minus the TV group — keep this in sync when
+      // changing the previous entry
+      "includes": ["apps/web/src/lib/chart-edition.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@hoko/db": "web 永远不接触数据库与密钥（AGENTS.md）。",
+                  "@hoko/exchange-adapters": "web 永远不接触交易所与密钥（AGENTS.md）。",
+                  "@hoko/paper-exchange": "模拟盘撮合核心只给 api / engine 用（#1896）：别处各算一套保证金与成交，口径必然漂移。",
+                  "@hoko/paper-venue": "模拟盘存储层只给 api / engine 用（#1897）：别处直接写 paper_* 账本会绕过钱包锁与幂等键。",
+                  "@hoko/db/paper": "paper_* 表只许 @hoko/paper-venue 读写（#1897）：别处直接碰会绕过钱包锁与幂等键。",
+                  "@hoko/credential-crypto": "web 永远不接触交易所与密钥（AGENTS.md）。",
+                  "@hoko/notifications": "出站通知（Telegram / Web Push）是服务端的事。",
+                  "ioredis": "web 没有 Redis。",
+                  "posthog-node": "前端上报走 posthog-js（lib/telemetry.ts）。",
+                  "radix-ui": "UI 基元统一从 @hoko/ui 取（shadcn 封装），不直接用 Radix。",
+                  "cn": "类名合并用 @hoko/ui 导出的 cn，别引 shadcn 的 `cn` 包（#229）。"
+                },
+                "patterns": [
+                  {
+                    "group": ["@radix-ui/*"],
+                    "message": "UI 基元统一从 @hoko/ui 取（shadcn 封装），不直接用 Radix。"
+                  },
+                  {
+                    // Relative paths bypassing package names (#683): `paths`
+                    // only matches bare specifiers
+                    "group": [
+                      "**/exchange-adapters/**",
+                      "**/paper-exchange/**",
+                      "**/paper-venue/**",
+                      "**/schema/paper",
+                      "**/credential-crypto/**",
+                      "**/api/src/**",
+                      "**/engine/src/**"
+                    ],
+                    "message": "web 永远不接触交易所与密钥，也不许用相对路径 import 服务端源码（AGENTS.md）。"
+                  },
+                  {
+                    // packages/ui's exports subpaths exist for the shadcn CLI
+                    // to resolve aliases (#229), not for apps: bypassing
+                    // index.ts hides which primitives are already public
+                    "group": ["@hoko/ui/**"],
+                    "message": "从 @hoko/ui 根入口取；新基元先在 packages/ui/src/index.ts 导出。"
+                  },
+                  {
+                    // Hosted / open-source boundary (#897 / #900), same as the
+                    // previous override
+                    "group": [
+                      "**/cloud",
+                      "**/cloud/**",
+                      "@hoko/*/cloud",
+                      "@hoko/*/cloud/**"
+                    ],
+                    "message": "开源路径不许 import 商业代码（`src/cloud/`、`@hoko/*/cloud`）：源码公开版导出时整个 cloud/ 被剔除（epic #891，#897）。接缝文件在 import 行上 biome-ignore 并写明「接缝」。"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      // Pure shared packages: schemas / pure computation / UI primitives /
+      // avatars; they must not grow a database dependency
+      "includes": [
+        "packages/schemas/**",
+        "packages/position-risk/**",
+        "packages/paper-exchange/**",
+        "packages/market-hours/**",
+        "packages/price-alerts/**",
+        "packages/credential-crypto/**",
+        "packages/ui/**",
+        "packages/avatars/**",
+        "packages/telemetry/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@hoko/db": "这个包是纯逻辑 / 纯组件，不许长出数据库依赖。",
+                  "@hoko/exchange-adapters": "只有 api 与 engine 能碰交易所（AGENTS.md）。",
+                  "@hoko/paper-exchange": "模拟盘撮合核心只给 api / engine 用（#1896）：别处各算一套保证金与成交，口径必然漂移。",
+                  "@hoko/paper-venue": "模拟盘存储层只给 api / engine 用（#1897）：别处直接写 paper_* 账本会绕过钱包锁与幂等键。",
+                  "@hoko/db/paper": "paper_* 表只许 @hoko/paper-venue 读写（#1897）：别处直接碰会绕过钱包锁与幂等键。",
+                  "@hoko/credential-crypto": "只有 api 与 engine 能加解密用户 API Key（AGENTS.md）。",
+                  "ccxt": "只有 api 与 engine 能碰交易所（AGENTS.md）。",
+                  // Shared logic flows from packages into apps, never back
+                  "@hoko/web": "纯共享包不许依赖前端源码：逻辑放这里给 web 用，不是反过来。",
+                  // The class-merging package bundled with the new shadcn
+                  // registry; this repo only recognizes the cn in lib/utils,
+                  // and two copies side by side resolve the same conflicting
+                  // classes differently (#229, see scripts/ui-add.ts)
+                  "cn": "用 @hoko/ui 的 cn（packages/ui/src/lib/utils.ts）；加基元走 `bun run ui:add`。"
+                },
+                "patterns": [
+                  {
+                    // Relative paths bypassing package names (#683): `paths`
+                    // only matches bare specifiers, so
+                    // `../../api/src/lib/crypto` used to get through unchecked
+                    "group": [
+                      "**/exchange-adapters/**",
+                      "**/paper-exchange/**",
+                      "**/paper-venue/**",
+                      "**/schema/paper",
+                      "**/credential-crypto/**",
+                      "**/api/src/**",
+                      "**/engine/src/**",
+                      "**/web/src/**"
+                    ],
+                    "message": "纯共享包不碰交易所、明文 Key 与 app 源码，也不许用相对路径绕过（AGENTS.md）。"
+                  },
+                  {
+                    // Hosted / open-source boundary (#897): imports among
+                    // schemas' src/cloud/ files carry no cloud segment and are
+                    // unaffected; if an open-source path in a package ever
+                    // needs hosted code, go through a seam with biome-ignore on
+                    // the import line
+                    "group": [
+                      "**/cloud",
+                      "**/cloud/**",
+                      "@hoko/*/cloud",
+                      "@hoko/*/cloud/**"
+                    ],
+                    "message": "开源路径不许 import 商业代码（`src/cloud/`、`@hoko/*/cloud`）：源码公开版导出时整个 cloud/ 被剔除（epic #891，#897）。接缝文件在 import 行上 biome-ignore 并写明「接缝」。"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      // The paper venue (#1897): the one package that reads and writes the
+      // paper_* tables (`@hoko/db/paper`). It builds on the paper core and,
+      // from #1898, the adapters' public clients and types — but it never
+      // handles real credentials, and it is not a pure package (it owns a
+      // database layer), so it is deliberately not in the list above
+      "includes": ["packages/paper-venue/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@hoko/credential-crypto": "模拟盘不碰真实 API Key（#1897）：加解密只在 api / engine。",
+                  "ccxt": "只有 api 与 engine 能碰交易所（AGENTS.md 安全边界）。"
+                },
+                "patterns": [
+                  {
+                    // Relative-path bypass (#683)
+                    "group": [
+                      "**/credential-crypto/**",
+                      "**/api/src/**",
+                      "**/engine/src/**"
+                    ],
+                    "message": "模拟盘存储层不碰明文 Key 与 app 源码，也不许用相对路径绕过（AGENTS.md）。"
+                  },
+                  {
+                    "group": [
+                      "**/cloud",
+                      "**/cloud/**",
+                      "@hoko/*/cloud",
+                      "@hoko/*/cloud/**"
+                    ],
+                    "message": "开源路径不许 import 商业代码（`src/cloud/`、`@hoko/*/cloud`）：源码公开版导出时整个 cloud/ 被剔除（epic #891，#897）。接缝文件在 import 行上 biome-ignore 并写明「接缝」。"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    // ---------- Relaxations by file nature ----------
+    {
+      // telemetry's job is to hijack console and read the POSTHOG_* env vars;
+      // notifications' config.ts is its own env entry point; why
+      // the email allowlists (demo-trading binding, hosted gated pages) read
+      // env lazily is explained in that file's header
+      "includes": [
+        "packages/telemetry/**",
+        "packages/notifications/src/config.ts",
+        "apps/api/src/lib/email-allowlist.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": { "noProcessEnv": "off" },
+          "suspicious": { "noConsole": "off" }
+        }
+      }
+    },
+    {
+      // Dictionary files: `{v0}` is a placeholder, not a template string
+      "includes": [
+        "apps/web/src/i18n/messages/**",
+        "packages/notifications/src/i18n.ts"
+      ],
+      "javascript": { "formatter": { "quoteProperties": "preserve" } },
+      "linter": {
+        "rules": {
+          "suspicious": { "noTemplateCurlyInString": "off" }
+        }
+      }
+    },
+    {
+      // Third-party copies (boring-avatars family), not rewritten to repo
+      // conventions
+      "includes": ["packages/avatars/**"],
+      "linter": {
+        "rules": {
+          "a11y": { "noSvgWithoutTitle": "off" },
+          "complexity": { "useDateNow": "off" },
+          "correctness": {
+            "noInnerDeclarations": "off",
+            "useUniqueElementIds": "off"
+          },
+          "style": { "noDefaultExport": "off" },
+          "suspicious": {
+            "noAssignInExpressions": "off",
+            "noExplicitAny": "off",
+            "noImplicitAnyLet": "off",
+            "noEvolvingTypes": "off",
+            "noVar": "off"
+          }
+        }
+      }
+    },
+    {
+      // Tests / smoke tests / probes / diagnostic scripts: any and console are
+      // their working language, and hitting exchanges and the database
+      // directly is their reason to exist
+      "includes": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "tests/**",
+        "packages/*/conformance/**",
+        "**/scripts/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noProcessEnv": "off",
+            "noRestrictedImports": {
+              "level": "error",
+              "options": { "paths": {} }
+            }
+          },
+          "suspicious": {
+            "noExplicitAny": "off",
+            "noConsole": "off",
+            // One-off scripts are linear flows; `async function cancel(algoId)`
+            // shadowing the outer algoId is just how they are written; the
+            // shadowing to catch is in src
+            "noShadow": "off"
+          }
+        }
+      }
+    },
+    {
+      // Config files whose toolchains require a default export; env.ts is the
+      // only legitimate entry point for process.env (the api's hosted config
+      // is split into src/cloud/env.ts, #899, also reading the repo-root .env)
+      "includes": [
+        "**/*.config.ts",
+        "**/*.config.mts",
+        "**/lib/env.ts",
+        "**/src/env.ts",
+        "**/src/cloud/env.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": { "noDefaultExport": "off", "noProcessEnv": "off" }
+        }
+      }
+    }
+  ]
+  // ---------- Rules evaluated and not enabled for now (2026-09-18, by hit
+  // count) ----------
+  // - suspicious/noLeakedRender (165 hits): **checked one by one by type;
+  //   conclusion: don't enable** (#228).
+  //   In React DOM, `{x && <A/>}` only renders the value when x is `0` /
+  //   `NaN` — `''` renders as nothing. Resolving the type of the left operand
+  //   at all 165 sites with TS: 125 contain no number/string at all (object /
+  //   boolean / undefined), 32 are string (no leak in React DOM), and only 3
+  //   include number, of which 2 are widened `ReactNode` parameters (the
+  //   arguments are all `.map()` arrays and literal strings, false
+  //   positives); **only 1 would really leak**, now fixed (in positions.tsx,
+  //   `perpTpsl || platformTpsl?.length || planTpsl?.length`, see the comment
+  //   there).
+  //   Enabling it means adding `!!` at 157 sites that can't leak, which would
+  //   bury exactly the few where "this really is a number, and the `!!` is the
+  //   check" — same reason as "warnings drown out new issues" in this file's
+  //   header.
+  //   How to re-verify (don't eyeball it again): `bunx biome lint
+  //   --only=suspicious/noLeakedRender --reporter=json`, feed the hits to the
+  //   TS compiler API for the left operand's type, and look only at those
+  //   containing number.
+  // - suspicious/noEmptyBlockStatements (178 hits): almost all
+  //   `.catch(() => {})`, which this repo treats as the "deliberately
+  //   swallowed" idiom; enabling it requires unifying on a commented form
+  //   first.
+  // - suspicious/useAwait (99 hits): async stubs / test doubles written to
+  //   satisfy a Promise interface have no await; that's legitimate.
+  // - style/useComponentExportOnlyModules (47 hits): conflicts with shadcn's
+  //   `export { Button, buttonVariants }` style.
+  // - style/useNamingConvention: exchange fields (instId / accFillSz …) mix
+  //   with local names; no config avoids false hits.
+  // - complexity/noExcessiveCognitiveComplexity (133 hits at threshold 25):
+  //   the big functions in the trading path are intentional (one request, one
+  //   straight line); splitting them makes review harder.
+  // - performance/useTopLevelRegex (258 hits), complexity/noUselessUndefined
+  //   (300 hits), security/noSecrets (7018 hits, all false positives): far
+  //   more noise than value.
+}

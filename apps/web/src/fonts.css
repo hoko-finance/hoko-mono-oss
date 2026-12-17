@@ -1,0 +1,84 @@
+/*
+ * Fonts: IBM Plex Sans (body text) + IBM Plex Mono (monospaced tables).
+ * Same family with the same vertical metrics, so baselines and x-heights
+ * align naturally when mixed — exactly the precondition for the "swap the
+ * font for digits only" approach below to keep inline rhythm intact.
+ * License: SIL Open Font License 1.1, free for commercial use and embedding.
+ *
+ * Self-hosted rather than via the Google Fonts CDN: fonts.googleapis.com is
+ * unreachable from mainland China, and a CDN would make the whole webfont
+ * chain silently fail for mainland users, falling back to system fonts
+ * throughout (the product is Chinese-first; these users are not an edge
+ * case). Bonus: no more render-blocking third-party requests, and the font
+ * files get PWA-precached for offline use.
+ */
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource/ibm-plex-sans/latin-700.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+@import "@fontsource/ibm-plex-mono/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-700.css";
+
+/*
+ * "Plex Num": the IBM Plex **Sans** font files, with unicode-range admitting
+ * only 0-9. Placed first in --font-mono, so digits in monospaced tables also
+ * use the Sans glyphs, and digits look the same site-wide — with a **zero
+ * without a dot**.
+ *
+ * Why digits switch from Mono back to Sans: IBM Plex Mono's zero is a dotted
+ * zero (a dot inside the zero), part of the typeface design; this build's
+ * GSUB has only ccmp/dnom/frac/numr, **with no stylistic set to turn the dot
+ * off** — the only way to a clean zero is not using its digits.
+ *
+ * Why this swap doesn't break table alignment: measured, 0-9 in both fonts
+ * **all have a 0.6em advance** (IBM Plex Sans digits are tabular already),
+ * so only the glyphs change and a digit column's width doesn't move at all.
+ * How it was verified: read hmtx with fontTools, see the notes for this
+ * change.
+ *
+ * Attaching it to --font-mono alone is enough: --font-sans's first choice is
+ * already IBM Plex Sans, so no other font gets the digits. Don't add another
+ * copy in front of --font-sans just to "look symmetric".
+ *
+ * Keep the range strictly to digits; don't casually include . , - + %:
+ * swapping punctuation across fonts swaps the advance too, and mixed into
+ * body text a line's punctuation turns uneven in width.
+ */
+@font-face {
+  font-family: "Plex Num";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2)
+    format("woff2");
+  unicode-range: U+0030-0039;
+}
+@font-face {
+  font-family: "Plex Num";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url(../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2)
+    format("woff2");
+  unicode-range: U+0030-0039;
+}
+@font-face {
+  font-family: "Plex Num";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url(../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2)
+    format("woff2");
+  unicode-range: U+0030-0039;
+}
+@font-face {
+  font-family: "Plex Num";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url(../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-700-normal.woff2)
+    format("woff2");
+  unicode-range: U+0030-0039;
+}

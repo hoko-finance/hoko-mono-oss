@@ -1,0 +1,336 @@
+# Hoko Terminal, self-hosted, the whole stack in one command:
+#
+#   ./docker/update.sh       first run: creates docker/.env, builds, starts
+#   docker compose -f docker/compose.yml up -d     later starts
+#
+# Then open http://localhost:8080 (HOKO_PORT in docker/.env).
+#
+# HOKO_SERVICES in docker/.env picks what runs (README, "Run it with
+# Docker"):
+#   live    live trading: api + engine on the `hoko` database and `redis`
+#   paper   paper trading only: api + engine with HOKO_PAPER=1 on the
+#           `hoko_paper` database and `redis-paper`; behind /api
+#   both    both, side by side: live behind /api, paper behind /api-paper,
+#           and the web app can switch between them in place
+# The services of a kind that is not selected are not started at all
+# (compose profiles: COMPOSE_PROFILES=${HOKO_SERVICES} in docker/.env).
+#
+# Why the two kinds never share data:
+# - their own database each (one PostgreSQL server, two databases), and the
+#   paper one is stamped 'paper' on its first migration: a paper process
+#   refuses an unstamped database, a live one refuses a paper-stamped one;
+# - their own Redis server each, not two db indexes on one: Pub/Sub is
+#   server-wide, so a shared server would deliver the live engine's fan-out
+#   to the paper api. The paper one keeps an append-only file (leverage
+#   settings live only there); the live one keeps nothing on disk, as Hoko
+#   runs it (everything in it is short-lived coordination state);
+# - their own credentials master key each.
+#
+# Services: postgres, the Redis server(s), one-shot `migrate` /
+# `migrate-paper` (schema migrations under a lock), `gateway` (nginx with
+# the frontend built in: static files + the api proxy, the only published
+# port), and each api / engine in two slots (blue / green) so update.sh can
+# start the new version before stopping the old one. Two images, both built
+# here from docker/Dockerfile: `server` and `gateway`.
+#
+# The same stack from prebuilt images (published by
+# .github/workflows/images.yml) is docker/compose.release.yml: the blue
+# slots only, under the same names. A change to a service here (its
+# environment, profiles, dependencies) goes there too.
+name: hoko
+
+x-server: &server
+  image: hoko-server:latest
+  pull_policy: never
+  restart: unless-stopped
+
+# docker/.env holds HOKO_-prefixed keys only; this is where they become the
+# variables api / engine read. Both kinds get the same login settings: one
+# page talks to both apis with one session
+x-common-env: &common-env
+  NODE_ENV: production
+  AUTH_MODE: ${HOKO_AUTH_MODE:-local}
+  PRIVY_APP_ID: ${HOKO_PRIVY_APP_ID:-}
+  PRIVY_APP_SECRET: ${HOKO_PRIVY_APP_SECRET:-}
+  PRIVY_VERIFICATION_KEY: ${HOKO_PRIVY_VERIFICATION_KEY:-}
+  TRUST_PROXY: ${HOKO_TRUST_PROXY:-}
+  TELEMETRY_DISABLED: '1'
+  # Origins the api accepts (CORS and the WebSocket origin check). The same
+  # list for both kinds: with both, the paper api's WebSocket is opened by a
+  # page served from this gateway's origin, and an origin missing here is a
+  # 403 on /api-paper/ws (pages load, live updates never arrive)
+  CORS_ORIGINS: http://localhost:${HOKO_PORT:-8080},http://127.0.0.1:${HOKO_PORT:-8080},${HOKO_PUBLIC_ORIGIN:-}
+  HOKO_PUBLIC_ORIGIN: ${HOKO_PUBLIC_ORIGIN:-}
+  HOKO_LOCAL_ORIGIN: http://localhost:${HOKO_PORT:-8080}
+
+x-live-env: &live-env
+  <<: *common-env
+  HOKO_PAPER: ''
+  DATABASE_URL: postgres://hoko:${POSTGRES_PASSWORD:?run ./docker/update.sh once to create docker/.env}@postgres:5432/hoko
+  REDIS_URL: redis://redis:6379
+  # Not `:?` here: compose checks every service, also those HOKO_SERVICES
+  # leaves out, and paper alone must start without it. The server
+  # entrypoint refuses a live process with an empty key and says why
+  CREDENTIALS_MASTER_KEY: ${HOKO_MASTER_KEY:-}
+
+x-paper-env: &paper-env
+  <<: *common-env
+  HOKO_PAPER: '1'
+  DATABASE_URL: postgres://hoko:${POSTGRES_PASSWORD:?run ./docker/update.sh once to create docker/.env}@postgres:5432/hoko_paper
+  REDIS_URL: redis://redis-paper:6379
+  CREDENTIALS_MASTER_KEY: ${HOKO_PAPER_MASTER_KEY:-}
+  # Only the paper api reads it: the login emails allowed to use paper
+  # trading (empty = anyone who can sign in)
+  PAPER_ALLOWED_EMAILS: ${HOKO_PAPER_ALLOWED_EMAILS:-}
+
+x-api: &api
+  <<: *server
+  # Shares the gateway's network: the api listens on loopback only, which
+  # AUTH_MODE=local requires, and nginx reaches it at 127.0.0.1. Both kinds'
+  # apis live here, on their own ports (gateway entrypoint: live 3001 / 3002,
+  # paper 3011 / 3012)
+  network_mode: service:gateway
+  command: ['api']
+  healthcheck:
+    test:
+      - CMD
+      - bun
+      - -e
+      - "fetch('http://127.0.0.1:'+process.env.PORT+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+    interval: 5s
+    timeout: 3s
+    retries: 24
+
+x-engine: &engine
+  <<: *server
+  command: ['engine']
+  # Liveness (apps/engine/src/lib/health-file.ts): unhealthy when the
+  # event loop is blocked or no engine task completed for 2 minutes
+  healthcheck:
+    test: ['CMD', 'hoko-server', 'engine-health']
+    interval: 15s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+
+x-server-build: &server-build
+  context: ..
+  dockerfile: docker/Dockerfile
+  target: server
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    # Default 100 is too tight for both kinds during an update: each api
+    # pools 12 connections and each engine 6 (packages/db/src/client.ts),
+    # and update.sh briefly runs two slots of each
+    command: ['postgres', '-c', 'max_connections=200']
+    environment:
+      POSTGRES_USER: hoko
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./docker/update.sh once to create docker/.env}
+      POSTGRES_DB: hoko
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U hoko -d hoko']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # ---------- live ----------
+
+  redis:
+    image: redis:8-alpine
+    profiles: [live, both]
+    restart: unless-stopped
+    # noeviction: an evicted close-lock key silently breaks mutual exclusion
+    command: ['redis-server', '--save', '', '--appendonly', 'no', '--maxmemory-policy', 'noeviction']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *server
+    profiles: [live, both]
+    build: *server-build
+    # Migrates under an advisory lock, refuses a database stamped 'paper'
+    # (apps/api/scripts/migrate-live.ts)
+    command: ['migrate']
+    restart: 'no'
+    environment:
+      <<: *live-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api-blue:
+    <<: *api
+    profiles: [live, both]
+    environment:
+      <<: *live-env
+      HOST: 127.0.0.1
+      PORT: '3001'
+    depends_on: &live-deps
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+
+  api-green:
+    <<: *api
+    profiles: [live-green]
+    environment:
+      <<: *live-env
+      HOST: 127.0.0.1
+      PORT: '3002'
+    depends_on: *live-deps
+
+  engine-blue:
+    <<: *engine
+    profiles: [live, both]
+    environment:
+      <<: *live-env
+    depends_on: &live-engine-deps
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  engine-green:
+    <<: *engine
+    profiles: [live-green]
+    environment:
+      <<: *live-env
+    depends_on: *live-engine-deps
+
+  # ---------- paper ----------
+
+  redis-paper:
+    image: redis:8-alpine
+    profiles: [paper, both]
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes', '--appendfsync', 'everysec', '--maxmemory-policy', 'noeviction']
+    volumes:
+      - redisdata-paper:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # The paper database next to `hoko` on the same server. Created here, not
+  # by a PostgreSQL init script: those run only on an empty data volume, so
+  # a stack started as live and switched to both later would never get it
+  paper-db:
+    image: postgres:18-alpine
+    profiles: [paper, both]
+    restart: 'no'
+    environment:
+      PGHOST: postgres
+      PGUSER: hoko
+      PGPASSWORD: ${POSTGRES_PASSWORD:?run ./docker/update.sh once to create docker/.env}
+    command:
+      - sh
+      - -c
+      - >-
+        psql -d hoko -tAc "SELECT 1 FROM pg_database WHERE datname = 'hoko_paper'" | grep -q 1
+        || createdb hoko_paper
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  migrate-paper:
+    <<: *server
+    profiles: [paper, both]
+    build: *server-build
+    # Migrates under an advisory lock, then stamps the database 'paper'
+    # (apps/api/scripts/paper/migrate.ts; refuses a database that has ever
+    # had a user, so it can never stamp the live one)
+    command: ['migrate']
+    restart: 'no'
+    environment:
+      <<: *paper-env
+    depends_on:
+      paper-db:
+        condition: service_completed_successfully
+
+  api-paper-blue:
+    <<: *api
+    profiles: [paper, both]
+    environment:
+      <<: *paper-env
+      HOST: 127.0.0.1
+      PORT: '3011'
+    depends_on: &paper-deps
+      migrate-paper:
+        condition: service_completed_successfully
+      redis-paper:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+
+  api-paper-green:
+    <<: *api
+    profiles: [paper-green]
+    environment:
+      <<: *paper-env
+      HOST: 127.0.0.1
+      PORT: '3012'
+    depends_on: *paper-deps
+
+  engine-paper-blue:
+    <<: *engine
+    profiles: [paper, both]
+    environment:
+      <<: *paper-env
+    depends_on: &paper-engine-deps
+      migrate-paper:
+        condition: service_completed_successfully
+      redis-paper:
+        condition: service_healthy
+
+  engine-paper-green:
+    <<: *engine
+    profiles: [paper-green]
+    environment:
+      <<: *paper-env
+    depends_on: *paper-engine-deps
+
+  # ---------- always ----------
+
+  gateway:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: gateway
+    image: hoko-gateway:latest
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      HOKO_SERVICES: ${HOKO_SERVICES:-live}
+      HOKO_AUTH_MODE: ${HOKO_AUTH_MODE:-local}
+      HOKO_PRIVY_APP_ID: ${HOKO_PRIVY_APP_ID:-}
+      HOKO_BRANDFETCH_CLIENT_ID: ${HOKO_BRANDFETCH_CLIENT_ID:-}
+      # Serve the frontend from the web volume, where update.sh publishes
+      # each new build as a release (`publish-web`) while this container
+      # keeps running; older releases stay for clients holding an older
+      # index.html
+      HOKO_WEB_RELEASES: '1'
+    ports:
+      - '${HOKO_BIND:-127.0.0.1}:${HOKO_PORT:-8080}:80'
+    volumes:
+      - web:/srv/web
+      # upstream files (the active api slots, switched by update.sh),
+      # forwarding.conf, the /api-paper gate and config.js
+      - gateway-state:/etc/nginx/hoko-state
+
+volumes:
+  pgdata:
+  redisdata-paper:
+  web:
+  gateway-state:

@@ -1,0 +1,1 @@
+ALTER TABLE "hoko"."market_data_settings" ADD COLUMN "yahoo_enabled" boolean DEFAULT false NOT NULL;

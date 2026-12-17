@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["bun"]
+  },
+  // scripts/ (probes and smokes, run by hand against real services) is
+  // typechecked with src: excluded, they rotted silently — smoke-notify-matrix
+  // kept calling notifyExchangeTriggerExecuted without the positionThread it
+  // had come to require (a TypeError at scenario 11, found only by running
+  // it), and smoke-reconcile-ioc-partial filtered positions on a `symbol`
+  // field that no longer exists (always 0, the check vacuous)
+  "include": ["src", "scripts"]
+}

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      The viewport has no maximum-scale / user-scalable=no: Android Chrome and
+      embedded WebViews honor both, which stops users from zooming the
+      11~13px market numbers and liquidation prices (WCAG 1.4.4). iOS needs
+      them for one thing only — suppressing "focusing an input with
+      font-size < 16px auto-zooms the page and never zooms back"; so they are
+      added back **on iOS only** by public/boot.js (reasoning there).
+      Form controls site-wide stay at 13/14px, not 16px (Issue #212).
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <!--
+      Runtime configuration written by the self-hosted gateway at container
+      start (src/lib/runtime-config.ts). Plain <script src> for the same
+      reason as boot.js below: lib/auth.ts reads it at module evaluation.
+    -->
+    <script src="/config.js"></script>
+    <!--
+      Must be a plain <script src> (no type="module" / defer / async), placed
+      before the entry module: it must finish synchronously before any module
+      runs (Zod's JIT switch, iOS viewport). Don't turn it back into an inline
+      script — the hosted site's CSP (set by nginx) allows only 'self' in
+      script-src, so inline scripts are blocked.
+    -->
+    <script src="/boot.js"></script>
+    <!--
+      Privy's app config request (auth.privy.io) gates auth readiness, yet it
+      is only sent once the ~1.5MB first-screen JS runs — only then do DNS +
+      TLS start (#1114). Preconnecting early runs the handshake in parallel
+      with the JS download. No crossorigin: Privy's requests use
+      credentials: 'include', which go over the credentialed connection pool;
+      adding it would connect the other pool, wasted. Preconnect isn't subject
+      to CSP; the real request is still allowed by auth.privy.io in
+      connect-src.
+    -->
+    <link rel="preconnect" href="https://auth.privy.io" />
+    <meta name="theme-color" content="#0C1014" />
+    <title>
+      Hoko Terminal | Your one-stop Option and Futures trading platform
+    </title>
+
+    <!-- PWA: the manifest and registerSW <link>/<script> are injected by
+         vite-plugin-pwa; don't hand-write another one here — it would
+         duplicate the injected one and point at an old file that the
+         generated manifest overwrites at build time. Manifest contents: see
+         manifest in vite.config.ts. -->
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+
+    <!-- iOS / iPadOS add to home screen: standalone, title, icon.
+         No apple-mobile-web-app-status-bar-style on purpose: with
+         black-translucent the page runs under the status bar, and since
+         iOS 26.1 iOS draws its own Liquid Glass blur over that strip and a
+         band below it, heavier on iOS 27, which blurs the top bar's title
+         and icons. The page can't turn that blur off. Without the tag the
+         status bar is opaque, sits above the page in the theme-color
+         (useApplyTheme keeps it in step with light / dark), and
+         env(safe-area-inset-top) is 0. WebKit's own advice (bug 317153).
+         iOS reads this tag only when the app is added to the home screen:
+         an existing install keeps the blur until it is removed and
+         re-added. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Hoko Terminal" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Fonts (IBM Plex Sans / Mono) are self-hosted, see src/fonts.css:
+         fonts.googleapis.com is unreachable from mainland China, and a CDN
+         would silently drop mainland users back to system fonts. Don't add
+         the Google Fonts <link> back here. -->
+  </head>
+  <body>
+    <!-- iPadOS 27 status-bar band (#1746). Shown only in the iOS home-screen
+         app (boot.js sets data-ios-standalone; styles in src/index.css,
+         .ios-status-band). Static here, not rendered by React, because it
+         must exist on the first frame. -->
+    <div class="ios-status-band" aria-hidden="true"></div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,31 @@
+{
+  "name": "@hoko/avatars",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "generates unique placeholder avatars with either characters or shapes for your react project",
+  "exports": {
+    ".": "./src/index.tsx"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "MIT",
+  "keywords": [
+    "avatar",
+    "react",
+    "random avatar",
+    "placeholder avatars"
+  ],
+  "dependencies": {
+    "goober": "2.1.19"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "react": "catalog:",
+    "typescript": "catalog:"
+  }
+}

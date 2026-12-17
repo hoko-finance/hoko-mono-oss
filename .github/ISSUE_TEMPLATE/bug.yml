@@ -1,0 +1,70 @@
+name: Bug report
+description: Something does not behave as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problems do not belong here.** Report them privately as described in SECURITY.md (Security tab → Report a vulnerability).
+
+        Never paste API keys, secrets, or your `.env` into an issue.
+  - type: textarea
+    id: symptom
+    attributes:
+      label: What happened
+      description: What you saw. Include error messages, logs and screenshots (with keys and account identifiers removed).
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Bind an OKX demo-trading API key
+        2. Open the perpetuals page and …
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: dropdown
+    id: env
+    attributes:
+      label: Account type
+      options:
+        - Exchange demo / testnet
+        - Live account
+        - Not exchange-related
+    validations:
+      required: true
+  - type: dropdown
+    id: exchange
+    attributes:
+      label: Exchange
+      multiple: true
+      options:
+        - OKX
+        - Bitget
+        - Deribit
+        - Not exchange-related
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The commit you are running (`git rev-parse --short HEAD`), and the upstream revision named in that export commit if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: OS, Bun version (`bun --version`), browser, `AUTH_MODE`, and which optional integrations are configured. Do not paste values of secrets.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Where you suspect the problem is, related issues, workarounds you found.

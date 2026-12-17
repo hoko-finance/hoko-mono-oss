@@ -1,0 +1,32 @@
+{
+  "name": "@hoko/engine",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --hot src/index.ts",
+    "start": "bun run src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@hoko/credential-crypto": "workspace:*",
+    "@hoko/db": "workspace:*",
+    "@hoko/exchange-adapters": "workspace:*",
+    "@hoko/notifications": "workspace:*",
+    "@hoko/paper-exchange": "workspace:*",
+    "@hoko/paper-venue": "workspace:*",
+    "@hoko/position-risk": "workspace:*",
+    "@hoko/price-alerts": "workspace:*",
+    "@hoko/schemas": "workspace:*",
+    "@hoko/telemetry": "workspace:*",
+    "@hoko/tpsl-domain": "workspace:*",
+    "drizzle-orm": "^0.45.2",
+    "ioredis": "^5.11.1",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "@types/bun": "catalog:"
+  }
+}

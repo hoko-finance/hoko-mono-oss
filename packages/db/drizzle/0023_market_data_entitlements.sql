@@ -1,0 +1,1 @@
+ALTER TABLE "hoko"."market_data_credentials" ADD COLUMN "entitlements" jsonb DEFAULT '{}'::jsonb NOT NULL;

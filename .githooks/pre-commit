@@ -1,0 +1,5 @@
+#!/bin/sh
+# 提交前对暂存文件跑 prettier（配置见 package.json 的 lint-staged 字段）。
+# 用 core.hooksPath 而非 husky —— 少一个依赖，clone 后 bun install 触发
+# package.json 的 prepare 脚本自动生效。
+exec bunx lint-staged

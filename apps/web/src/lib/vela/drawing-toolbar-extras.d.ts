@@ -1,0 +1,27 @@
+// Hoko — generated declarations; the source is not public. Elastic License 2.0, see LICENSE at the repository root.
+import { type ReactNode } from 'react';
+import type { ChartVisibility } from './chart-visibility';
+export declare function DrawingToolbarExtras({ visibility, refocus, hideShortcut, trading, }: {
+    visibility: ChartVisibility;
+    trading?: boolean;
+    hideShortcut?: string | undefined;
+    refocus: () => void;
+}): import("react").JSX.Element;
+export declare function ToolbarCell({ icon, label, tip, active, disabled, onIcon, }: {
+    icon: string;
+    label: string;
+    tip?: string;
+    active?: boolean;
+    disabled?: boolean;
+    onIcon: () => void;
+}): import("react").JSX.Element;
+export declare function ToolbarMenuCell({ icon, label, tip, active, menuLabel, onIcon, children, onCloseMenu, }: {
+    icon: string;
+    label: string;
+    tip?: string;
+    active?: boolean;
+    menuLabel: string;
+    onIcon: () => void;
+    children: ReactNode;
+    onCloseMenu?: () => void;
+}): import("react").JSX.Element;

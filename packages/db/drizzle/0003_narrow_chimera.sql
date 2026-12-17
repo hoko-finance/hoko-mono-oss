@@ -1,0 +1,2 @@
+ALTER TABLE "hoko"."exchange_accounts" ADD COLUMN "funding_covered_from" timestamp (3) with time zone;--> statement-breakpoint
+ALTER TABLE "hoko"."exchange_accounts" ADD COLUMN "funding_covered_to" timestamp (3) with time zone;

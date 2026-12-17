@@ -1,0 +1,23 @@
+{
+  "name": "@hoko/exchange-adapters",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@hoko/schemas": "workspace:*",
+    "@hoko/telemetry": "workspace:*",
+    "ccxt": "^4.5.66",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "@types/bun": "catalog:"
+  }
+}

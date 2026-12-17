@@ -1,0 +1,26 @@
+# Repo-level Bun config.
+
+[test]
+# `bun test` ignores .gitignore and scans the whole tree — including
+# directories git already ignores, such as unpacked temp files and old source
+# copies. They have no node_modules of their own, so imports fail to resolve
+# and every full test run has a fixed few failures. The cost isn't the noise
+# but a **permanently red suite**: when a real failure appears the count goes
+# from 3 to 4 and nobody notices.
+#
+# typecheck (driven by each workspace's tsconfig include) and biome
+# (vcs.useIgnoreFile) don't have this hole; only bun test needs an explicit
+# block.
+#
+# Set in bunfig rather than the root package.json test script: a bare
+# `bun test` picks it up too, and day-to-day debugging is mostly bare runs.
+#
+# The specific leftover (an August unpacked copy, 3 failures) has been
+# deleted; this stays as a safeguard: `.gitignore` still reserves mnt_tmp/,
+# so the next time something is unpacked there, tests won't turn red again.
+pathIgnorePatterns = ["**/mnt_tmp/**"]
+
+# Real-database test pools return idle connections after 1s (production: 30s),
+# or ~110 never-closed per-file pools exhaust postgres's 100 connections
+# (release CI #2159). Why and what it may contain: the file's header.
+preload = ["./tests/preload-db-pool.ts"]

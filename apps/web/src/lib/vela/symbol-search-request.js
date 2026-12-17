@@ -1,0 +1,2 @@
+/*! Hoko — compiled output; the source is not public. Elastic License 2.0, see LICENSE at the repository root. Built on Vela (@luxalgo/vela, Apache-2.0): see apps/web/public/licenses/vela/. */
+import{useEffect as i,useRef as c}from"react";const e="hoko:symbol-search";export function requestSymbolSearch(){window.dispatchEvent(new Event(e))}export function useSymbolSearchRequest(t,o=!0){const r=c(t);r.current=t;i(()=>{if(!o)return;const n=()=>r.current();window.addEventListener(e,n);return()=>window.removeEventListener(e,n)},[o])}

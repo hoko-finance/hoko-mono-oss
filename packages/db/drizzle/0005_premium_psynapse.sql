@@ -1,0 +1,4 @@
+ALTER TABLE "hoko"."tpsl_templates" ADD COLUMN "tp_trigger_price_type" text;--> statement-breakpoint
+ALTER TABLE "hoko"."tpsl_templates" ADD COLUMN "sl_trigger_price_type" text;--> statement-breakpoint
+ALTER TABLE "hoko"."tpsl_templates" ADD CONSTRAINT "tpsl_templates_tp_trigger_price_type_chk" CHECK ("hoko"."tpsl_templates"."tp_trigger_price_type" is null or "hoko"."tpsl_templates"."tp_trigger_price_type" in ('last','mark','index'));--> statement-breakpoint
+ALTER TABLE "hoko"."tpsl_templates" ADD CONSTRAINT "tpsl_templates_sl_trigger_price_type_chk" CHECK ("hoko"."tpsl_templates"."sl_trigger_price_type" is null or "hoko"."tpsl_templates"."sl_trigger_price_type" in ('last','mark','index'));

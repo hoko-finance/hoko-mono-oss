@@ -1,0 +1,2 @@
+/*! Hoko — compiled output; the source is not public. Elastic License 2.0, see LICENSE at the repository root. Built on Vela (@luxalgo/vela, Apache-2.0): see apps/web/public/licenses/vela/. */
+import{useSyncExternalStore as s}from"react";let r=null;const i=new Set;function e(){for(const t of i)t()}export function publishChartBridges(t){r=t;e();return()=>{if(r===t){r=null;e()}}}function n(t){i.add(t);return()=>{i.delete(t)}}const o=()=>r;export function useMountedChartBridges(){return s(n,o,o)}

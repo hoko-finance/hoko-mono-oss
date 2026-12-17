@@ -1,0 +1,25 @@
+{
+  "name": "@hoko/paper-venue",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./env": "./src/paper-env.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@hoko/db": "workspace:*",
+    "@hoko/exchange-adapters": "workspace:*",
+    "@hoko/paper-exchange": "workspace:*",
+    "@hoko/schemas": "workspace:*",
+    "drizzle-orm": "^0.45.2"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "@types/bun": "catalog:"
+  }
+}
