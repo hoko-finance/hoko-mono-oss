@@ -15,7 +15,7 @@ export declare class HistoryPaging {
     get loaded(): number;
     edge(from: number): number | null;
     retryIn(now: number): number | null;
-    begin(from: number, stepMs: number, now: number): boolean;
+    begin(from: number, stepMs: number, now: number, lookback?: number): boolean;
     complete(e: {
         reason: HistoryCompleteReason;
         oldestTime: number;

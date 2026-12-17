@@ -1,3 +1,4 @@
+import { OKX_PUBLIC_REST, okxCandlesQuery } from '@hoko/public-candles';
 import type {
   Candle,
   CandleInterval,
@@ -52,13 +53,8 @@ import {
 } from './map';
 import { OkxPublicWs } from './ws-public';
 
-const DEFAULT_REST = 'https://www.okx.com';
+const DEFAULT_REST = OKX_PUBLIC_REST;
 const DEFAULT_WS = 'wss://ws.okx.com:8443/ws/v5/public';
-/**
- * Per-page cap for the four mark / index price candle endpoints
- * (public-data-rest.md: max 100)
- */
-const OKX_REFERENCE_CANDLES_MAX_LIMIT = 100;
 
 interface OkxEnvelope<T> {
   code: string;
@@ -393,19 +389,16 @@ export class OkxPublicMarketClient implements PublicMarketClient {
     limit = 300,
     opts?: { before?: number },
   ): Promise<Candle[]> {
-    const instId = refToOkxInstId(ref);
-    const before = opts?.before;
-    const raw = await this.get<OkxCandleRaw>(
-      before === undefined
-        ? '/api/v5/market/candles'
-        : '/api/v5/market/history-candles',
-      {
-        instId,
-        bar: okxBarOrThrow(interval),
-        limit: String(Math.min(300, Math.max(1, limit))),
-        ...(before === undefined ? {} : { after: String(before) }),
-      },
-    );
+    const bar = okxBarOrThrow(interval);
+    // Path / query shared with the web's direct history pages (#2407)
+    const q = okxCandlesQuery({
+      kind: 'last',
+      instId: refToOkxInstId(ref),
+      bar,
+      limit,
+      ...(opts?.before === undefined ? {} : { before: opts.before }),
+    });
+    const raw = await this.get<OkxCandleRaw>(q.path, q.params);
     // Delivered ascending (endpoint contract): upstream is descending, reversed
     // here so callers don't check direction.
     // marketType is required: spot and derivatives keep base volume in
@@ -440,22 +433,15 @@ export class OkxPublicMarketClient implements PublicMarketClient {
     limit = 100,
     opts?: { before?: number },
   ): Promise<Candle[]> {
-    const before = opts?.before;
-    const kind = type === 'mark' ? 'mark-price' : 'index';
-    const raw = await this.get<OkxCandleRaw>(
-      before === undefined
-        ? `/api/v5/market/${kind}-candles`
-        : `/api/v5/market/history-${kind}-candles`,
-      {
-        instId:
-          type === 'mark' ? refToOkxInstId(ref) : perpIndexInstId(ref.symbol),
-        bar: okxBarOrThrow(interval),
-        limit: String(
-          Math.min(OKX_REFERENCE_CANDLES_MAX_LIMIT, Math.max(1, limit)),
-        ),
-        ...(before === undefined ? {} : { after: String(before) }),
-      },
-    );
+    const q = okxCandlesQuery({
+      kind: type,
+      instId:
+        type === 'mark' ? refToOkxInstId(ref) : perpIndexInstId(ref.symbol),
+      bar: okxBarOrThrow(interval),
+      limit,
+      ...(opts?.before === undefined ? {} : { before: opts.before }),
+    });
+    const raw = await this.get<OkxCandleRaw>(q.path, q.params);
     return raw.flatMap((r) => mapOkxReferenceCandle(r) ?? []).reverse();
   }
 

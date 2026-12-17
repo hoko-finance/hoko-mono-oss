@@ -26,6 +26,7 @@
     "@hoko/avatars": "workspace:*",
     "@hoko/market-hours": "workspace:*",
     "@hoko/price-alerts": "workspace:*",
+    "@hoko/public-candles": "workspace:*",
     "@hoko/schemas": "workspace:*",
     "@hoko/telemetry": "workspace:*",
     "@hoko/ui": "workspace:*",

@@ -1,6 +1,9 @@
+import {
+  perpSymbolToBitgetCategory,
+  USDC_PERP_SUFFIX,
+} from '@hoko/public-candles';
 import type {
   Candle,
-  CandleInterval,
   FundingRate,
   InstrumentMeta,
   InstrumentRef,
@@ -21,31 +24,16 @@ import type {
  * the check here before wiring it.
  */
 
-/** Unified perp symbol → Bitget category (USDT-margined / USDC-margined) */
-export function perpSymbolToBitgetCategory(symbol: string): string {
-  const quote = symbol.split('-')[1] ?? '';
-  return `${quote}-FUTURES`;
-}
-
-/**
- * Bitget names its USDC-margined perpetuals `BASE` + `PERP` (BTCPERP,
- * ETHPERP), not `BASE` + `USDC` the way USDT ones are `BASE` + `USDT`
- * (#2194). Measured 2026-12-10 on `/api/v3/market/instruments?category=
- * USDC-FUTURES`: all 50 instruments are exactly `baseCoin + 'PERP'`, and
- * `BTCUSDC` answers 25100 "does not exist". The docs mirror never spells the
- * rule out, which is how the naive `BASE+QUOTE` mapping survived.
- */
-const USDC_PERP_SUFFIX = 'PERP';
-
-/**
- * Unified perp symbol → Bitget symbol: BTC-USDT-PERP → BTCUSDT,
- * BTC-USDC-PERP → BTCPERP (see USDC_PERP_SUFFIX)
- */
-export function perpSymbolToBitget(symbol: string): string {
-  const [base, quote] = symbol.split('-');
-  if (!base || !quote) throw new Error(`invalid perp symbol: ${symbol}`);
-  return quote === 'USDC' ? `${base}${USDC_PERP_SUFFIX}` : `${base}${quote}`;
-}
+// Symbol / category / interval mapping and the candle row moved to
+// @hoko/public-candles (#2407): the web fetches history pages straight from
+// Bitget with the same code
+export {
+  type BitgetCandleRaw,
+  candleIntervalToBitget,
+  mapBitgetCandle,
+  perpSymbolToBitget,
+  perpSymbolToBitgetCategory,
+} from '@hoko/public-candles';
 
 /**
  * Bitget symbol (BTCUSDT) → unified perp symbol. The quote is derived from
@@ -358,41 +346,6 @@ export function mapBitgetFundingRate(
     nextFundingTs: Number.isFinite(next) && next > 0 ? next : 0,
     intervalHours: Number.isFinite(interval) && interval > 0 ? interval : 8,
   };
-}
-
-/**
- * Unified interval → Bitget v3 `interval`. The spelling happens to match
- * OKX's (lowercase m for minutes, uppercase H for hours, 1D daily), but an
- * explicit table is still kept: if either exchange changes its basis, the
- * other isn't dragged along.
- */
-const BITGET_INTERVAL: Record<CandleInterval, string> = {
-  '1m': '1m',
-  '5m': '5m',
-  '15m': '15m',
-  '1H': '1H',
-  '4H': '4H',
-  '1D': '1D',
-};
-
-export function candleIntervalToBitget(interval: CandleInterval): string {
-  return BITGET_INTERVAL[interval];
-}
-
-/**
- * One row of GET /api/v3/market/candles:
- * [ts, o, h, l, c, vol(base), turnover(quote)]
- */
-export type BitgetCandleRaw = string[];
-
-/**
- * Bitget candle row → unified Candle (volume already in base, no contract
- * conversion)
- */
-export function mapBitgetCandle(raw: BitgetCandleRaw): Candle | null {
-  const [ts, open, high, low, close, volume] = raw;
-  if (!ts || !open || !high || !low || !close) return null;
-  return { ts: Number(ts), open, high, low, close, volume: volume ?? '0' };
 }
 
 /**

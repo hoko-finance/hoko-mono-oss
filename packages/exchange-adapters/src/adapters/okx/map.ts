@@ -1,10 +1,8 @@
+import { okxPerpInstId } from '@hoko/public-candles';
 import type {
-  Candle,
-  ChartInterval,
   FundingRate,
   InstrumentMeta,
   InstrumentRef,
-  MarketType,
   OptionSettle,
   OptionUnderlying,
   OrderBook,
@@ -93,24 +91,10 @@ export function refToOkxInstId(ref: InstrumentRef): string {
     case 'option':
       return symbolToOkxOptionInstId(ref.symbol);
     case 'perp':
-      return ref.symbol.replace(/-PERP$/, '-SWAP');
+      return okxPerpInstId(ref.symbol);
     case 'spot':
       return ref.symbol;
   }
-}
-
-/**
- * Perp → its **index** instId. The index is the spot pair without the
- * contract suffix (`BTC-USDT-PERP` → `BTC-USDT`); subscribing `index-tickers`
- * with the contract instId returns 60018 "channel has no such instrument".
- *
- * Note this is not the same number as the options' `{UND}-USD` index: that
- * is the **underlying's USD index** (getIndexPrice / watchIndexPrices),
- * whereas a USDT perp's index is USDT-quoted; the two differ by a stablecoin
- * premium.
- */
-export function perpIndexInstId(symbol: string): string {
-  return symbol.replace(/-PERP$/, '');
 }
 
 /** OKX instId → unified ref */
@@ -555,103 +539,16 @@ export function mapFundingRate(
   };
 }
 
-/**
- * OKX candle interval literals. Unified interval → OKX bar: minutes as
- * lowercase m, hours as uppercase H, daily D (OKX is case-sensitive; `1h` is
- * rejected). Daily uses the default tier, not `1Dutc` (day boundary at 8:00
- * Hong Kong time) — the chart is only for reading trends, the day boundary
- * doesn't affect reading, and switching to the utc tier would mismatch the
- * candles shown in the exchange's app.
- */
-const OKX_BAR: Partial<Record<ChartInterval, string>> = {
-  '1m': '1m',
-  '3m': '3m',
-  '5m': '5m',
-  '15m': '15m',
-  '30m': '30m',
-  '1H': '1H',
-  '2H': '2H',
-  '4H': '4H',
-  // 6H and up: the default (UTC+8 open) tier, same reason as 1D above
-  '6H': '6H',
-  '12H': '12H',
-  '1D': '1D',
-  '2D': '2D',
-  '3D': '3D',
-  '1W': '1W',
-  '1M': '1M',
-  '3M': '3M',
-};
-
-/**
- * Unified interval → OKX bar; `undefined` for ones OKX has no bar for
- * (10m, 3H are Deribit-only). Which endpoint serves which is narrower still
- * (mark-price candles lack 2D / 3D) — that's gated upstream by schemas'
- * `optionCandleIntervals`, and OKX itself rejects the rest
- */
-export function candleIntervalToOkxBar(
-  interval: ChartInterval,
-): string | undefined {
-  return OKX_BAR[interval];
-}
-
-/**
- * One row of GET /api/v5/market/candles:
- * [ts, o, h, l, c, vol(contracts), volCcy(base), volCcyQuote, confirm]
- */
-export type OkxCandleRaw = string[];
-
-/**
- * OKX candle row → unified Candle. The unified model's `volume` is always
- * **in base**.
- *
- * The two columns' meaning **differs by market**, so neither column alone
- * works (official definition):
- * - Derivatives (SWAP/FUTURES/OPTION): `vol` is in **contracts** (the
- *   contract↔base ratio varies per contract; BTC-USDT-SWAP is 0.01), only
- *   `volCcy` is base; using vol draws volume two orders of magnitude too
- *   small.
- * - Spot/margin: the opposite — `vol` is base, `volCcy` is **quote-
- *   denominated** (column 8, volCcyQuote, is also quote). Taking volCcy here
- *   like derivatives would draw a BTC spot bar's volume as "turnover (USDT)",
- *   five orders of magnitude larger than the real base volume.
- *
- * Hence the split by marketType. The caller (rest.getCandles) already knows
- * ref.marketType; the default is the derivatives basis (the only existing
- * caller is the perp chart).
- */
-export function mapOkxCandle(
-  raw: OkxCandleRaw,
-  marketType: MarketType = 'perp',
-): Candle | null {
-  const [ts, open, high, low, close, vol, volCcy] = raw;
-  if (!ts || !open || !high || !low || !close) return null;
-  // Spot/margin base volume is in the vol column; derivatives in volCcy
-  const baseVolume = marketType === 'spot' ? (vol ?? volCcy) : (volCcy ?? vol);
-  return {
-    ts: Number(ts),
-    open,
-    high,
-    low,
-    close,
-    volume: baseVolume ?? '0',
-  };
-}
-
-/**
- * Mark / index price candle row (`/market/{mark-price,index}-candles` and
- * the history variants, WS `{mark-price,index}-candle*`) → unified Candle
- * (#1054). The row is `[ts, o, h, l, c, confirm]` with **no volume column**:
- * column 6 is whether the candle is complete, so mapping it with
- * mapOkxCandle would take confirm's "0"/"1" as volume (derivatives fall back
- * to vol when the volCcy column is missing). Mark / index price have no
- * volume by nature; volume is always '0'.
- */
-export function mapOkxReferenceCandle(raw: OkxCandleRaw): Candle | null {
-  const [ts, open, high, low, close] = raw;
-  if (!ts || !open || !high || !low || !close) return null;
-  return { ts: Number(ts), open, high, low, close, volume: '0' };
-}
+// Interval table, candle row mapping and the index instId moved to
+// @hoko/public-candles (#2407): the web fetches history pages straight from
+// the exchange with the same code, so the two sides can't read a row apart
+export {
+  candleIntervalToOkxBar,
+  mapOkxCandle,
+  mapOkxReferenceCandle,
+  type OkxCandleRaw,
+  perpIndexInstId,
+} from '@hoko/public-candles';
 
 /**
  * Decimal string multiplication (contracts ↔ base quantity: `sz × ctVal`).

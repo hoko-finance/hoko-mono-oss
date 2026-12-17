@@ -86,6 +86,7 @@
         "@hoko/avatars": "workspace:*",
         "@hoko/market-hours": "workspace:*",
         "@hoko/price-alerts": "workspace:*",
+        "@hoko/public-candles": "workspace:*",
         "@hoko/schemas": "workspace:*",
         "@hoko/telemetry": "workspace:*",
         "@hoko/ui": "workspace:*",
@@ -178,6 +179,7 @@
       "name": "@hoko/exchange-adapters",
       "version": "0.0.1",
       "dependencies": {
+        "@hoko/public-candles": "workspace:*",
         "@hoko/schemas": "workspace:*",
         "@hoko/telemetry": "workspace:*",
         "ccxt": "^4.5.66",
@@ -267,6 +269,17 @@
         "typescript": "catalog:",
       },
     },
+    "packages/public-candles": {
+      "name": "@hoko/public-candles",
+      "version": "0.0.1",
+      "dependencies": {
+        "@hoko/schemas": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/schemas": {
       "name": "@hoko/schemas",
       "version": "0.0.1",
@@ -342,6 +355,7 @@
         "@hoko/paper-exchange": "workspace:*",
         "@hoko/paper-venue": "workspace:*",
         "@hoko/price-alerts": "workspace:*",
+        "@hoko/public-candles": "workspace:*",
         "@hoko/schemas": "workspace:*",
         "@hoko/tpsl-domain": "workspace:*",
         "drizzle-orm": "^0.45.2",
@@ -747,6 +761,8 @@
     "@hoko/position-risk": ["@hoko/position-risk@workspace:packages/position-risk"],
 
     "@hoko/price-alerts": ["@hoko/price-alerts@workspace:packages/price-alerts"],
+
+    "@hoko/public-candles": ["@hoko/public-candles@workspace:packages/public-candles"],
 
     "@hoko/schemas": ["@hoko/schemas@workspace:packages/schemas"],
 

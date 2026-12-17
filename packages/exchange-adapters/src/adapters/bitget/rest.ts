@@ -1,3 +1,9 @@
+import {
+  BITGET_PUBLIC_REST,
+  type BitgetCandleType,
+  bitgetHistoryCandlesParams,
+  bitgetHistoryRows,
+} from '@hoko/public-candles';
 import type {
   Candle,
   CandleInterval,
@@ -14,7 +20,7 @@ import type {
   ReferenceCandleType,
   Ticker,
 } from '@hoko/schemas';
-import { candleIntervalMs, isCandleInterval } from '@hoko/schemas';
+import { isCandleInterval } from '@hoko/schemas';
 import type {
   IndexPrice,
   PriceLimit,
@@ -57,23 +63,13 @@ import {
 } from './map';
 import { BitgetPublicWs, type BitgetWsArg } from './ws-public';
 
-const DEFAULT_REST = 'https://api.bitget.com';
+const DEFAULT_REST = BITGET_PUBLIC_REST;
 const DEFAULT_WS = 'wss://ws.bitget.com/v3/ws/public';
 /**
  * Per-page cap of `/api/v3/market/candles` (official docs: default 1000,
  * max 1000)
  */
 const BITGET_CANDLES_MAX_LIMIT = 1000;
-/**
- * Per-page cap of `/api/v3/market/history-candles` (official docs: default
- * 100, max 100)
- */
-const BITGET_HISTORY_CANDLES_MAX_LIMIT = 100;
-/**
- * `type` for the two candle endpoints (market-data.md): last price, mark
- * price and index price are used
- */
-type BitgetCandleType = 'market' | ReferenceCandleType;
 
 interface BitgetEnvelope<T> {
   code: string; // "00000" = success
@@ -355,20 +351,21 @@ export class BitgetPublicMarketClient implements PublicMarketClient {
     limit: number,
     before: number,
   ): Promise<Candle[]> {
-    const raw = await this.get<unknown>('/api/v3/market/history-candles', {
-      category: perpSymbolToBitgetCategory(ref.symbol),
-      symbol: perpSymbolToBitget(ref.symbol),
-      interval: candleIntervalToBitget(interval),
-      ...(type === 'market' ? {} : { type }),
-      endTime: String(before - 1 + candleIntervalMs[interval]),
-      limit: String(
-        Math.min(BITGET_HISTORY_CANDLES_MAX_LIMIT, Math.max(1, limit)),
-      ),
-    });
-    return BitgetPublicMarketClient.rows<BitgetCandleRaw>(raw)
-      .flatMap((r) => mapBitgetCandle(r) ?? [])
-      .filter((c) => c.ts < before)
-      .sort((a, b) => a.ts - b.ts);
+    // Query and row filter shared with the web's direct history pages (#2407)
+    const raw = await this.get<unknown>(
+      '/api/v3/market/history-candles',
+      bitgetHistoryCandlesParams({
+        type,
+        symbol: ref.symbol,
+        interval,
+        limit,
+        before,
+      }),
+    );
+    return bitgetHistoryRows(
+      BitgetPublicMarketClient.rows<BitgetCandleRaw>(raw),
+      before,
+    );
   }
 
   async getFundingRate(ref: InstrumentRef): Promise<FundingRate> {

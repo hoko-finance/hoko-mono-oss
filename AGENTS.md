@@ -41,6 +41,7 @@ packages/
   credential-crypto  API key envelope encryption and master key ring (pure functions)
   tpsl-domain        Take-profit / stop-loss domain logic shared by api and engine
   position-risk      Position and risk calculations (pure)
+  public-candles     Exchanges' public candle wire format: symbol mapping, row parsing, history-page requests (pure; shared by the adapters and the web)
   paper-exchange     Paper trading rules / matching / margin (pure; api and engine only)
   paper-venue        Paper trading storage: paper_* tables, wallet lock, instance identity (api and engine only)
   notifications      Telegram (Bot API) and Web Push

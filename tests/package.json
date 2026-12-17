@@ -14,6 +14,7 @@
     "@hoko/paper-exchange": "workspace:*",
     "@hoko/paper-venue": "workspace:*",
     "@hoko/price-alerts": "workspace:*",
+    "@hoko/public-candles": "workspace:*",
     "@hoko/schemas": "workspace:*",
     "@hoko/tpsl-domain": "workspace:*",
     "drizzle-orm": "^0.45.2",

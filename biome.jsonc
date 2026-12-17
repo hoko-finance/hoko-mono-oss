@@ -603,6 +603,9 @@
         "packages/paper-exchange/**",
         "packages/market-hours/**",
         "packages/price-alerts/**",
+        // Exchanges' public candle wire format (#2407): the web imports it,
+        // so it must stay network- and credential-free
+        "packages/public-candles/**",
         "packages/credential-crypto/**",
         "packages/ui/**",
         "packages/avatars/**",

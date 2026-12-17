@@ -50,6 +50,7 @@ import {
 } from '@/lib/chart-theme';
 import { cellViewKey } from '@/lib/chart-view-state';
 import { perpBaseOf } from '@/lib/coin-icon';
+import { withDirectHistory } from '@/lib/direct-candles';
 import { displayTimeZone } from '@/lib/display-time';
 import { exchangeName } from '@/lib/exchanges';
 import { candleChannel, restInterval } from '@/lib/market-live';
@@ -153,6 +154,7 @@ import {
   hiddenLibraryTitles,
 } from '@/lib/vela/indicator-picker-fold';
 import { stackIndicators } from '@/lib/vela/indicator-stacking';
+import { chartLookback } from '@/lib/vela/indicator-warmup';
 import { foldIndicatorLegend } from '@/lib/vela/legend-fold';
 import { velaFormatters, velaLocale, velaMessages } from '@/lib/vela/locale';
 import {
@@ -658,29 +660,33 @@ function createMarketsProvider(
   return createHokoVelaProvider({
     name,
     displayName: exchangeName(exchange),
-    fetchCandles: async ({ symbol, interval, limit, before }) => {
-      // No directIntervals: only the six shared intervals are fetched, the
-      // rest derived (same as the perps chart)
-      if (!isCandleInterval(interval))
-        throw new Error(`markets candles: unexpected interval ${interval}`);
-      const res = await api.perps.candles.$get(
-        {
-          query: {
-            exchange,
-            symbol,
-            interval,
-            limit: String(limit),
-            simulated: 'false',
-            ...(before === undefined ? {} : { before: String(before) }),
+    // History pages straight from the exchange, as the perps chart (#2407)
+    fetchCandles: withDirectHistory(
+      { exchange, simulated: false, priceType: 'last' },
+      async ({ symbol, interval, limit, before }) => {
+        // No directIntervals: only the six shared intervals are fetched, the
+        // rest derived (same as the perps chart)
+        if (!isCandleInterval(interval))
+          throw new Error(`markets candles: unexpected interval ${interval}`);
+        const res = await api.perps.candles.$get(
+          {
+            query: {
+              exchange,
+              symbol,
+              interval,
+              limit: String(limit),
+              simulated: 'false',
+              ...(before === undefined ? {} : { before: String(before) }),
+            },
           },
-        },
-        queryInit(undefined),
-      );
-      if (!res.ok) {
-        throw new CandlesHttpError((await res.json()).error, res.status);
-      }
-      return res.json();
-    },
+          queryInit(undefined),
+        );
+        if (!res.ok) {
+          throw new CandlesHttpError((await res.json()).error, res.status);
+        }
+        return res.json();
+      },
+    ),
     // RTH daily+ bars, built and stored by the api (#1927), as on the perps
     // chart; only the session twin asks
     fetchRthDaily: async ({ symbol, limit, before }) => {
@@ -1299,7 +1305,16 @@ export function MarketsChart({
       const maybeLoadOlder = (from: number) => {
         const parsed = fromVelaTf(c.market.timeframe ?? '');
         if (!parsed.ok) return;
-        if (!paging.begin(from, approxTimeframeMs(parsed.spec), Date.now()))
+        // Bars the indicators need before the left edge (#2406,
+        // indicator-warmup.ts), as the perps chart
+        if (
+          !paging.begin(
+            from,
+            approxTimeframeMs(parsed.spec),
+            Date.now(),
+            chartLookback(c, NO_INTERNAL),
+          )
+        )
           return;
         // Bars per page: derived intervals scale by ratio, RTH by its row
         // budget (#1918) — the provider's own cap per call
@@ -1377,6 +1392,22 @@ export function MarketsChart({
         c.on('viewport:changed', ({ from }) => {
           if (!framing) maybeLoadOlder(from);
         }),
+        // An indicator added, shown, or given a longer period (#2406):
+        // check now rather than at the next drag
+        ...(
+          [
+            'indicator:added',
+            'indicator:inputs',
+            'indicator:visibility',
+          ] as const
+        ).map((ev) =>
+          c.on(ev, () => {
+            setTimeout(() => {
+              const r = c.getVisibleRange();
+              if (r) maybeLoadOlder(r.from);
+            }, 0);
+          }),
+        ),
         c.on('market:changed', () => {
           // Vela's digit entry (typing `3`, `22`, `2H` on a chart) can ask
           // for what no window can show — seconds, years, past the derive
