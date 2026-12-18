@@ -151,6 +151,7 @@ import {
   readOrderByClientOrderId,
   readOrdersByIds,
   readOrdersUpdatedSince,
+  readPositionFeesAndFunding,
   type StoredPaperOrder,
   type StoredPaperPosition,
   setOrderStatus,
@@ -539,16 +540,28 @@ export class PaperTradingClient implements PrivateTradingClient {
   async getPositions(type?: MarketType): Promise<Position[]> {
     if (type === 'option') return this.optionPositions();
     if (type && type !== 'perp') return [];
-    const { state, positions, marks, marked } = await this.account();
+    const { state, positions, marks, marked, wallet } = await this.account();
     const now = this.now();
-    return positions
-      .filter((p) => p.source === this.exchange)
-      .map((p) => {
-        const mark =
-          marks.get(paperInstrumentKey(p.source, p.symbol)) ??
-          p.position.entryPrice;
-        return this.toPosition(p, mark, state.crossWallet, marked, now);
-      });
+    const mine = positions.filter((p) => p.source === this.exchange);
+    const charges = await readPositionFeesAndFunding(
+      this.db,
+      wallet.id,
+      wallet.epoch,
+      mine.map((p) => p.id),
+    );
+    return mine.map((p) => {
+      const mark =
+        marks.get(paperInstrumentKey(p.source, p.symbol)) ??
+        p.position.entryPrice;
+      return this.toPosition(
+        p,
+        mark,
+        state.crossWallet,
+        marked,
+        now,
+        charges.get(p.id) ?? { fee: 0, funding: 0 },
+      );
+    });
   }
 
   private toPosition(
@@ -557,9 +570,19 @@ export class PaperTradingClient implements PrivateTradingClient {
     crossWallet: number,
     marked: { position: StoredPaperPosition['position']; markPrice: number }[],
     now: number,
+    charges: { fee: number; funding: number },
   ): Position {
     const pos = p.position;
     const upnl = unrealizedPnl(pos, mark);
+    /**
+     * Realized on the exchanges' basis (2026-12-18): closing PnL + funding +
+     * fees, with the three parts given (OKX `realizedPnl` / the Bitget
+     * mapping), so the positions panel and the chart's entry-line card show
+     * the same breakdown as on a live account. The stored column is closing
+     * PnL only (fees excluded); the total used to be that alone, so the
+     * opening fee never showed until a close and the card had no breakdown
+     */
+    const realized = p.realizedPnl + charges.funding + charges.fee;
     const margin =
       pos.marginMode === 'isolated'
         ? pos.isolatedMargin
@@ -591,8 +614,13 @@ export class PaperTradingClient implements PrivateTradingClient {
       unrealizedPnl: dec(upnl),
       ...(margin > 0 ? { unrealizedPnlRatio: dec(upnl / margin) } : {}),
       unrealizedPnlUsd: dec(upnl),
-      realizedPnl: dec(p.realizedPnl),
-      realizedPnlUsd: dec(p.realizedPnl),
+      realizedPnl: dec(realized),
+      realizedPnlUsd: dec(realized),
+      realizedPnlParts: {
+        closingPnl: dec(p.realizedPnl),
+        funding: dec(charges.funding),
+        fee: dec(charges.fee),
+      },
       leverage: pos.leverage,
       marginMode: pos.marginMode,
       ...(liq !== null && liq > 0 ? { liquidationPrice: dec(liq) } : {}),
@@ -1966,6 +1994,17 @@ export class PaperTradingClient implements PrivateTradingClient {
       };
       group.legs.push(toPositionTpslLeg(leg, parent));
       bySymbol.set(leg.symbol, group);
+    }
+    // Take profit before stop loss, each side in creation order (the sort is
+    // stable). `readOpenOrders` orders by `created_at` alone, and an order's
+    // TP and SL legs are written in one transaction, where Postgres `now()`
+    // is the transaction's start: the two tie, and their order was up to the
+    // planner — the release CI of 2026-12-18 read SL first, a local run TP
+    // first, and the panels would swap them between polls
+    for (const group of bySymbol.values()) {
+      group.legs.sort(
+        (a, b) => Number(a.leg === 'stopLoss') - Number(b.leg === 'stopLoss'),
+      );
     }
     return [...bySymbol.values()];
   }

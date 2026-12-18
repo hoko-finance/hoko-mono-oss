@@ -45,5 +45,15 @@ export declare function atrText(mult: number, value: number, decimals: number, e
     price: number;
     decimals: number;
 }): string;
+export interface AtrCache {
+    key: string;
+    series: number[];
+    decimals: number;
+    priceDecimals: number;
+}
+export declare function atrOf(bars: readonly Bar[], len: number, prev: AtrCache | null): AtrCache;
+export declare function paintHoverRuler(canvas: HTMLCanvasElement, args: RendererLayerArgs, cache: {
+    atr: AtrCache | null;
+}, params?: HoverRulerParams): void;
 export declare function hoverRulerHasContent(args: RendererLayerArgs): boolean;
 export declare function ensureHoverRulerLayer(): void;

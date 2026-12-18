@@ -665,6 +665,7 @@ describe('preview lists every write (#1580)', () => {
   });
   const existingSl = (
     breakevenAfterTp: boolean,
+    breakevenLadder = false,
   ): Record<string, ExistingLeg> => ({
     'x-sl': {
       carrier: 'platform',
@@ -677,10 +678,12 @@ describe('preview lists every write (#1580)', () => {
         seen: { revision: 1 },
       },
       ...(breakevenAfterTp ? { breakevenAfterTp: true } : {}),
+      ...(breakevenLadder ? { breakevenLadder: true } : {}),
     } as unknown as ExistingLeg,
   });
   const pv = (o: {
     breakeven: boolean;
+    ladder?: boolean;
     existing?: Record<string, ExistingLeg>;
     drafts?: PositionRuleDraft[];
     tpFilled?: boolean;
@@ -690,6 +693,7 @@ describe('preview lists every write (#1580)', () => {
       existing: o.existing ?? existingSl(false),
       removed: [],
       breakeven: o.breakeven,
+      ...(o.ladder !== undefined ? { ladder: o.ladder } : {}),
       nativeUnavailable: false,
       backstops: [],
       tpFilled: o.tpFilled ?? false,
@@ -721,6 +725,67 @@ describe('preview lists every write (#1580)', () => {
     const same = pv({ breakeven: true, existing: existingSl(true) });
     expect(same.amended).toEqual([]);
     expect(same.kept.map((i) => i.id)).toEqual(['x-sl']);
+  });
+  test('#2232 switching only the ladder with breakeven already on is a change to confirm (2026-12-18)', () => {
+    // Breakeven on, stop stored plain: ticking "按档位移动" alone used to
+    // leave every stop "kept" → "确认 0 项变更", footer disabled
+    const on = pv({
+      breakeven: true,
+      ladder: true,
+      existing: existingSl(true),
+    });
+    expect(on.amended).toEqual([
+      expect.objectContaining({ id: 'x-sl', ladderTo: true }),
+    ]);
+    expect(on.amended[0]).not.toHaveProperty('breakevenTo');
+    expect(on.kept).toEqual([]);
+    // And back off
+    const off = pv({
+      breakeven: true,
+      ladder: false,
+      existing: existingSl(true, true),
+    });
+    expect(off.amended).toEqual([
+      expect.objectContaining({ id: 'x-sl', ladderTo: false }),
+    ]);
+    // Unchanged ladder: kept
+    const same = pv({
+      breakeven: true,
+      ladder: true,
+      existing: existingSl(true, true),
+    });
+    expect(same.amended).toEqual([]);
+    expect(same.kept.map((i) => i.id)).toEqual(['x-sl']);
+    // The flip is one more line than the same set left as is (this fixture's
+    // TP draft and backstop are new in both)
+    expect(previewChangeCount(on, true)).toBe(
+      previewChangeCount(same, false) + 1,
+    );
+  });
+  test('#2232 breakeven switched off: the row says breakeven off, not a separate ladder line', () => {
+    const out = pv({
+      breakeven: false,
+      ladder: true,
+      existing: existingSl(true, true),
+    });
+    expect(out.amended).toEqual([
+      expect.objectContaining({ id: 'x-sl', breakevenTo: false }),
+    ]);
+    expect(out.amended[0]).not.toHaveProperty('ladderTo');
+  });
+  test('#2232 breakeven and ladder ticked together: the row carries both', () => {
+    const out = pv({
+      breakeven: true,
+      ladder: true,
+      existing: existingSl(false),
+    });
+    expect(out.amended).toEqual([
+      expect.objectContaining({
+        id: 'x-sl',
+        breakevenTo: true,
+        ladderTo: true,
+      }),
+    ]);
   });
   test('#1595 a plan-carried stop migrated by ticking breakeven: the migrate row carries the switch, the TP row does not', () => {
     const plan = (id: string, side: 'tp' | 'sl', seed: PositionRuleDraft) =>

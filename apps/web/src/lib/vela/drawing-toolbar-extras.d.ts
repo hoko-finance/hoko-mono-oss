@@ -7,6 +7,8 @@ export declare function DrawingToolbarExtras({ visibility, refocus, hideShortcut
     hideShortcut?: string | undefined;
     refocus: () => void;
 }): import("react").JSX.Element;
+export declare function MagnetSnapRow(): import("react").JSX.Element;
+export declare function useCellTooltip(tip: string | (() => Node)): import("react").RefObject<HTMLDivElement | null>;
 export declare function ToolbarCell({ icon, label, tip, active, disabled, onIcon, }: {
     icon: string;
     label: string;
@@ -15,11 +17,12 @@ export declare function ToolbarCell({ icon, label, tip, active, disabled, onIcon
     disabled?: boolean;
     onIcon: () => void;
 }): import("react").JSX.Element;
-export declare function ToolbarMenuCell({ icon, label, tip, active, menuLabel, onIcon, children, onCloseMenu, }: {
-    icon: string;
+export declare function ToolbarMenuCell({ icon, label, tip, active, disabled, menuLabel, onIcon, children, onCloseMenu, }: {
+    icon: string | ReactNode;
     label: string;
     tip?: string;
     active?: boolean;
+    disabled?: boolean;
     menuLabel: string;
     onIcon: () => void;
     children: ReactNode;

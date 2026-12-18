@@ -13,6 +13,7 @@ export declare const BAR_COUNT_TYPE = "hoko.bar-count";
 export declare const SESSION_BREAKS_TYPE = "hoko.session-breaks";
 export declare const BAR_COUNTING_TYPE = "hoko.bar-counting";
 export declare const CHART_PATTERNS_TYPE = "hoko.chart-patterns";
+export declare const VOLUME_MA_TYPE = "hoko.volume-ma";
 export { HOVER_RULER_TYPE };
 declare const DIV_COLORS: {
     readonly difBull: '#26a69a';
@@ -58,4 +59,5 @@ export declare const sessionBreaksDefaults: () => Record<string, InputValue>;
 export declare const barCountingDefaults: () => Record<string, InputValue>;
 export declare const hoverRulerDefaults: () => Record<string, InputValue>;
 export declare const chartPatternsDefaults: () => Record<string, InputValue>;
+export declare function volumeMaOutput(bars: readonly Bar[], inputs: Readonly<Record<string, InputValue>>): NativeIndicatorOutput;
 export declare function ensureChartStudies(): void;

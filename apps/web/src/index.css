@@ -838,6 +838,77 @@ div[style*="z-index: var(--vela-z-tooltip)"] {
 }
 
 /*
+ * The drawing toolbar's cursor cell (lib/vela/cursor-mode.ts) stands in for
+ * Vela's single cursor button, which stays in the bar right after it (its
+ * click is the one that disarms tools) but isn't shown.
+ */
+.hoko-vela-cursor-slot + .vela-dtb-btn {
+  display: none;
+}
+
+/*
+ * A button with a menu behind it carries a small triangle in its
+ * bottom-right corner (after TradingView, 2026-12-18): Vela only reveals
+ * the chevron on hover, so a glance didn't tell which buttons open more.
+ * Vela's cells and ours alike (`.vela-dtb-cell` with a `.vela-dtb-arrow`;
+ * the cell is the chevron's positioned parent). Gone while the chevron is.
+ */
+.vela-dtb-cell:has(> .vela-dtb-arrow)::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-bottom: 4px solid currentColor;
+  opacity: 0.6;
+  pointer-events: none;
+}
+.vela-dtb-cell:hover::after,
+.vela-dtb-cell.vela-open::after {
+  display: none;
+}
+/*
+ * With its chevron showing, the icon steps 4px left: Vela centres a 22px
+ * glyph square (30–52px of the cell) and pins the 11px chevron at its right
+ * edge (45–56px), so the chevron drew over a lit square's right side — the
+ * cursor cell's cross arm under the ">" (user, 2026-12-18), an armed tool's
+ * too. 4px clears the chevron's glyph and keeps the square inside the cell.
+ */
+.vela-dtb-cell:has(> .vela-dtb-arrow) > .vela-dtb-icon {
+  transition: transform var(--vela-dur-fast, 120ms) ease;
+}
+.vela-dtb-cell:has(> .vela-dtb-arrow):hover > .vela-dtb-icon,
+.vela-dtb-cell.vela-open:has(> .vela-dtb-arrow) > .vela-dtb-icon {
+  transform: translateX(-4px);
+}
+/*
+ * Menu open: the chevron points back at the bar ("<"), as TradingView's
+ * does (user, 2026-12-18). Vela marks the cell `vela-open` for its own
+ * flyouts, our menu cells do the same (drawing-toolbar-extras.tsx)
+ */
+.vela-dtb-arrow svg {
+  transition: transform var(--vela-dur-fast, 120ms) ease;
+}
+.vela-dtb-cell.vela-open > .vela-dtb-arrow svg {
+  transform: rotate(180deg);
+}
+
+/*
+ * "Lock indicators" (lib/vela/indicator-lock.ts): the legend row keeps its
+ * eye, loses ⚙ / move to pane / ×. Vela writes each button's display
+ * inline (`LEGEND_CTL_CSS`), hence `!important`.
+ */
+[data-hoko-ind-locked] [data-vela-ctl="settings"],
+[data-hoko-ind-locked] [data-vela-ctl="move"],
+[data-hoko-ind-locked] [data-vela-ctl="remove"],
+[data-hoko-ind-locked] .vela-ind-close {
+  /* biome-ignore lint/complexity/noImportantStyles: only way past Vela's inline style */
+  display: none !important;
+}
+
+/*
  * The touch bar's "Drawings" stop (small-screen chart page, 2026-11-25):
  * a pen with a stroke trailing off its tip, after TradingView mobile, in
  * place of Vela's bare pen. Swapped here rather than with

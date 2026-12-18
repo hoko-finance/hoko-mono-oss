@@ -281,6 +281,13 @@ describe.skipIf(!DB_UP)('PaperTradingClient (#1898)', () => {
     expect(pos?.quantity).toBe('2');
     expect(Number(pos?.entryPrice)).toBeCloseTo(100.15, 8);
     expect(pos?.marginMode).toBe('cross');
+    // Realized on the exchanges' basis (closing + funding + fee), with the
+    // parts the chart's entry-line card and the positions panel break it
+    // into: nothing closed yet, so it is the opening fee
+    expect(Number(pos?.realizedPnl)).toBeCloseTo(-fee, 8);
+    expect(Number(pos?.realizedPnlParts?.closingPnl)).toBe(0);
+    expect(Number(pos?.realizedPnlParts?.funding)).toBe(0);
+    expect(Number(pos?.realizedPnlParts?.fee)).toBeCloseTo(-fee, 8);
 
     const w = await ensureWallet(conn(), U_MKT);
     expect(await readBalance(conn(), w.id, w.epoch)).toBeCloseTo(

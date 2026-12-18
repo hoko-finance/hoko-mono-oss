@@ -39,6 +39,7 @@ import {
   ladderPreviewText,
 } from '@/lib/ladder-preview';
 import { LoadErrorLine, useReportLoadError } from '@/lib/load-errors';
+import { useOrdersFilledAwaitingSync } from '@/lib/order-fill-sync';
 import { multiCellOf } from '@/lib/perp-chart-width';
 import {
   fmtSignedUsd,
@@ -365,12 +366,30 @@ export function useChartOverlayData(
     [positionsQ.data, accountId, symbol],
   );
   const position = positions[0];
-  const openOrders = useMemo(
+  const listedOrders = useMemo(
     () =>
       ofTradeAccount(ordersQ.data?.orders ?? [], accountId).filter(
         (o) => o.ref.symbol === symbol && o.price !== undefined,
       ),
     [ordersQ.data, accountId, symbol],
+  );
+  /**
+   * Orders the positions payload already shows as filled while the order
+   * list hasn't caught up (lib/order-fill-sync.ts): drawn twice otherwise —
+   * the order line beside the entry line, each attached leg beside the
+   * position's. Keyed by a string so a positions poll with nothing to hide
+   * keeps `openOrders` the same array (every chart host settles on it)
+   */
+  const fillSynced = useOrdersFilledAwaitingSync(listedOrders, positions);
+  const fillSyncedKey = [...fillSynced].sort().join(',');
+  const openOrders = useMemo(
+    () =>
+      fillSyncedKey === ''
+        ? listedOrders
+        : listedOrders.filter(
+            (o) => !fillSyncedKey.split(',').includes(o.localOrderId),
+          ),
+    [listedOrders, fillSyncedKey],
   );
   const fills = useMemo(() => fillsQ.data?.fills ?? [], [fillsQ.data]);
   /**

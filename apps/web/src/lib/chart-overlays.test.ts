@@ -654,6 +654,42 @@ describe('TP/SL estimated PnL (#1044)', () => {
     );
   });
 
+  test('a platform tier sized by percent shows two decimals at most (2026-12-18)', () => {
+    // Split by whole lots the ratio is stored rounded up (`24.99149949`);
+    // until the source fill is claimed back there's no size, so the percent
+    // itself was the label: `止盈 第1档 24.99149949% · 平台`
+    const lv = protectionLevels(
+      [
+        pos({
+          platformTpsl: [
+            { leg: 'takeProfit', triggerPrice: '110', conditionalId: uid(1) },
+            { leg: 'takeProfit', triggerPrice: '120', conditionalId: uid(2) },
+          ],
+        } as Partial<PerpPanelPosition>),
+      ],
+      {
+        platformSide: [
+          {
+            id: uid(1),
+            kind: 'tp',
+            status: 'active',
+            quantity: '24.99149949',
+          },
+          {
+            id: uid(2),
+            kind: 'tp',
+            status: 'active',
+            quantity: '75.008500511',
+          },
+        ] as ConditionalOrderView[],
+      },
+    );
+    const label = (price: number) => lv.find((l) => l.price === price)?.label;
+    expect(label(110)?.split(' ')).toContain('24.99%');
+    expect(label(120)?.split(' ')).toContain('75.01%');
+    expect(label(110)).not.toContain('24.9914');
+  });
+
   test("the account's real taker rate reaches each leg's estimate and its basis (#2225)", () => {
     const legs = pos({
       tpsl: [{ orderId: 'x', leg: 'stopLoss', triggerPrice: '90' }],

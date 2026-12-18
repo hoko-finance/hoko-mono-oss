@@ -1266,9 +1266,12 @@ function platformAmount(
     if (Number.isFinite(q) && q > 0) return { amount: fmtSize(String(q)) };
   }
   // The whole (100%) isn't written: like the exchange side's "whole
-  // position" legs, no size
+  // position" legs, no size. Two decimals at most (fmtRatioPct): a tier
+  // split by whole lots is stored as e.g. `24.99149949` (rounded up for the
+  // engine's floor), and before the source order's fill is claimed back
+  // (no `sourceFilledQty` yet) this percent is what the label shows
   return view.quantity && Number(view.quantity) < 100
-    ? { amount: `${view.quantity}%` }
+    ? { amount: `${fmtRatioPct(view.quantity)}%` }
     : {};
 }
 

@@ -106,6 +106,14 @@ export interface ExistingLeg {
    */
   breakevenAfterTp?: boolean | undefined;
   /**
+   * A platform stop's breakeven mode is the ladder (#2232,
+   * `breakevenMode: 'ladder'`): like `breakevenAfterTp`, the submit restates
+   * it on every regrouped stop, so switching the ladder alone is a write the
+   * preview lists (2026-12-18: it wasn't, and with breakeven already on the
+   * footer read "确认 0 项变更" and stayed disabled)
+   */
+  breakevenLadder?: boolean | undefined;
+  /**
    * A platform leg's group (#1539 third review L3): removing a stop speaks
    * for the backstop of its own group only, as on the server
    */
@@ -344,6 +352,7 @@ export function seedProtection(
         ? { activationPrice: item.trailing.activationPrice }
         : {}),
       ...(item.breakevenAfterTp ? { breakevenAfterTp: true } : {}),
+      ...(item.breakevenMode === 'ladder' ? { breakevenLadder: true } : {}),
       ...(item.groupId ? { groupId: item.groupId } : {}),
     });
   }
@@ -852,6 +861,14 @@ export interface PreviewItem {
    * row carries it too (#1595). The new value
    */
   breakevenTo?: boolean;
+  /**
+   * The submit switches this existing stop's breakeven ladder (#2232), with
+   * breakeven on after the submit: the same restated write as `breakevenTo`
+   * (the server writes `breakevenMode` on every regrouped stop). The new
+   * value; absent when the ladder stays as it is or breakeven goes off
+   * (`breakevenTo: false` already says the ladder is gone)
+   */
+  ladderTo?: boolean;
 }
 
 export interface ProtectionPreview {
@@ -928,6 +945,12 @@ export function previewChanges(args: {
   existing: Readonly<Record<string, ExistingLeg>>;
   removed: readonly string[];
   breakeven: boolean;
+  /**
+   * The breakeven ladder as the submit sends it (#2232, the pane's
+   * `ladderOn`: already masked by breakeven and `ladderBlockerOf`). Absent =
+   * off
+   */
+  ladder?: boolean | undefined;
   nativeUnavailable: boolean;
   /** The position's backstops with a job (`liveBackstopsOf`) */
   backstops: readonly Pick<ConditionalOrderView, 'trigger' | 'groupId'>[];
@@ -954,6 +977,7 @@ export function previewChanges(args: {
     args.grid,
     args.tpFilled,
   );
+  const ladder = carried && args.ladder === true;
   const backstop = backstopFate({
     backstops: args.backstops,
     armedAt: armedLineOf(args.backstops),
@@ -1022,17 +1046,25 @@ export function previewChanges(args: {
     // (#1580), and a migrated row says so too (#1595)
     const breakevenFlip =
       ex.side === 'sl' && (ex.breakevenAfterTp === true) !== carried;
+    // The ladder only means something with breakeven on after the submit;
+    // switching breakeven off takes it away, which `breakevenTo` says
+    const ladderFlip =
+      ex.side === 'sl' && carried && (ex.breakevenLadder === true) !== ladder;
+    const flips = {
+      ...(breakevenFlip ? { breakevenTo: carried } : {}),
+      ...(ladderFlip ? { ladderTo: ladder } : {}),
+    };
     if (ex.carrier !== 'platform' && target === 'platform') {
       out.migrated.push({
         ...itemOf(d, ex.carrier),
         to: 'platform',
-        ...(breakevenFlip ? { breakevenTo: carried } : {}),
+        ...flips,
       });
       continue;
     }
     if (
       draftChanged(ex.seed, d, args.ctx, args.grid) ||
-      (ex.carrier === 'platform' && breakevenFlip)
+      (ex.carrier === 'platform' && (breakevenFlip || ladderFlip))
     ) {
       const held =
         d.kind === 'fixed'
@@ -1041,9 +1073,7 @@ export function previewChanges(args: {
       out.amended.push({
         ...itemOf(d, ex.carrier),
         ...(held ? { effective: held } : {}),
-        ...(ex.carrier === 'platform' && breakevenFlip
-          ? { breakevenTo: carried }
-          : {}),
+        ...(ex.carrier === 'platform' ? flips : {}),
       });
     } else {
       out.kept.push(itemOf(d, ex.carrier));

@@ -1871,6 +1871,50 @@ export async function readLedgerRows(
   return rows.map((r) => ({ ...toLedgerEntry(r), positionId: r.positionId }));
 }
 
+/**
+ * Fees and funding booked against each of `positionIds` in `epoch`, summed
+ * per position (signed: both are debits, so usually ≤ 0). The perp position
+ * read gives them as `realizedPnlParts` next to the position's own closing
+ * PnL, the exchanges' basis (realized = closing + funding + fee): without
+ * them the chart's entry-line card and the positions panel had no breakdown
+ * to show on paper (2026-12-18). Fee rows are tagged with the position the
+ * fill ended up in, funding rows with the position paid (store.ts applyFill
+ * / venue.ts funding). Positions with no such rows are absent from the map
+ */
+export async function readPositionFeesAndFunding(
+  conn: Conn,
+  walletId: string,
+  epoch: number,
+  positionIds: readonly string[],
+): Promise<Map<string, { fee: number; funding: number }>> {
+  const out = new Map<string, { fee: number; funding: number }>();
+  if (positionIds.length === 0) return out;
+  const rows = await conn
+    .select({
+      positionId: paperLedger.positionId,
+      type: paperLedger.type,
+      sum: sql<string>`coalesce(sum(${paperLedger.amount}), 0)::text`,
+    })
+    .from(paperLedger)
+    .where(
+      and(
+        eq(paperLedger.walletId, walletId),
+        eq(paperLedger.epoch, epoch),
+        inArray(paperLedger.type, ['fee', 'funding']),
+        inArray(paperLedger.positionId, [...positionIds]),
+      ),
+    )
+    .groupBy(paperLedger.positionId, paperLedger.type);
+  for (const r of rows) {
+    if (!r.positionId) continue;
+    const cur = out.get(r.positionId) ?? { fee: 0, funding: 0 };
+    if (r.type === 'fee') cur.fee += Number(r.sum);
+    else if (r.type === 'funding') cur.funding += Number(r.sum);
+    out.set(r.positionId, cur);
+  }
+  return out;
+}
+
 export interface PaperOrderPatch {
   price?: number | null;
   quantity?: number | null;

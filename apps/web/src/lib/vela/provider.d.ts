@@ -22,6 +22,8 @@ export interface HokoVelaProviderOptions {
     name?: string;
     displayName?: string;
     fetchCandles: (args: FetchCandlesArgs) => Promise<Candle[]>;
+    historyConcurrency?: () => number;
+    historyPageRows?: number;
     pollMs: (symbol: string, interval: ChartInterval) => number;
     subscribeLive?: (symbol: string, interval: CandleInterval, onCandle: (c: Candle) => void) => () => void;
     onError?: (e: unknown, ctx: {
@@ -50,6 +52,7 @@ export interface HokoVelaProviderOptions {
 export declare class RthBackfillPendingError extends Error {
     constructor();
 }
+export declare const DEFAULT_HISTORY_CONCURRENCY = 2;
 export declare class HistoryGapError extends Error {
     readonly from: number;
     constructor(from: number);
@@ -64,5 +67,10 @@ export interface HokoVelaProvider extends DataProvider {
 export interface HistoryEdge {
     ts: number;
     bar?: Candle;
+}
+export interface PageFanOut {
+    concurrency: () => number;
+    yields: Map<string, number>;
+    hint?: number;
 }
 export declare function createHokoVelaProvider(opts: HokoVelaProviderOptions): HokoVelaProvider;

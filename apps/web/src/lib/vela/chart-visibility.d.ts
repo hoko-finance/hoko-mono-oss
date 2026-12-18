@@ -68,6 +68,7 @@ export declare class ChartVisibility {
     set(kind: VisibilityKind, visible: boolean): void;
     removeDrawings(includeLocked: boolean): number;
     toggleDrawingsLocked(): boolean | null;
+    lockDrawings(locked: boolean): boolean;
     private setDrawingsLocked;
     removeIndicators(): number;
     indicatorsOn(chart: VisibilityChart): number;

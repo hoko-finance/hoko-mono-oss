@@ -2204,6 +2204,14 @@ export const tpsl = {
     zh: '保本：开 → 关',
     en: 'Breakeven: on → off',
   },
+  'tpsl-preview-ladder-off-to-on': {
+    zh: '按档位移动：关 → 开',
+    en: 'Step up per TP: off → on',
+  },
+  'tpsl-preview-ladder-on-to-off': {
+    zh: '按档位移动：开 → 关',
+    en: 'Step up per TP: on → off',
+  },
   'tpsl-preview-backstop-canceled': {
     zh: '保本兜底：撤销',
     en: 'Breakeven backstop: canceled',

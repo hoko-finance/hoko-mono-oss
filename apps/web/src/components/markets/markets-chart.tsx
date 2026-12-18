@@ -50,7 +50,11 @@ import {
 } from '@/lib/chart-theme';
 import { cellViewKey } from '@/lib/chart-view-state';
 import { perpBaseOf } from '@/lib/coin-icon';
-import { withDirectHistory } from '@/lib/direct-candles';
+import {
+  directHistoryConcurrency,
+  historyPageRows,
+  withDirectHistory,
+} from '@/lib/direct-candles';
 import { displayTimeZone } from '@/lib/display-time';
 import { exchangeName } from '@/lib/exchanges';
 import { candleChannel, restInterval } from '@/lib/market-live';
@@ -75,6 +79,7 @@ import { alertEnvOf, alertPriceAt } from '@/lib/price-alerts/chart';
 import { baseLogoUrl } from '@/lib/symbol-logo';
 import { useDraftRisk, useLossFill } from '@/lib/trade-prefs';
 import { tradFiSessionOf } from '@/lib/trading-sessions';
+import { ensureArrowMarker } from '@/lib/vela/arrow-marker';
 import { AxisPlusButton } from '@/lib/vela/axis-plus-button';
 import {
   applyCandleColorsAll,
@@ -112,6 +117,8 @@ import { ChartSessionMenu } from '@/lib/vela/chart-session-menu';
 import { ChartShortcuts } from '@/lib/vela/chart-shortcuts';
 import { ensureChartStudies } from '@/lib/vela/chart-studies';
 import { ChartVisibility } from '@/lib/vela/chart-visibility';
+import { CursorButton } from '@/lib/vela/cursor-menu';
+import type { CursorSlot } from '@/lib/vela/cursor-mode';
 import { ensureContinuousDashes } from '@/lib/vela/dash-continuity';
 import { liftDialogHintTips } from '@/lib/vela/dialog-hint-tips';
 import { attachDpopTouchTips } from '@/lib/vela/dpop-touch-tips';
@@ -131,7 +138,10 @@ import {
   DrawingTemplateMenu,
   inVelaOrder,
 } from '@/lib/vela/drawing-template-menu';
-import { DrawingToolbarExtras } from '@/lib/vela/drawing-toolbar-extras';
+import {
+  DrawingToolbarExtras,
+  MagnetSnapRow,
+} from '@/lib/vela/drawing-toolbar-extras';
 import {
   HIDE_KEY_ID,
   registerHideKey,
@@ -187,6 +197,7 @@ import {
 } from '@/lib/vela/price-alert-chart';
 import {
   createHokoVelaProvider,
+  DEFAULT_HISTORY_CONCURRENCY,
   type HokoVelaProvider,
   toVelaTimeframe,
   VELA_TIMEFRAMES,
@@ -223,10 +234,12 @@ import {
   TIMEFRAME_REJECTION_MESSAGE,
   timeframeSpec,
 } from '@/lib/vela/timeframes';
+import { attachToolbarExtensions } from '@/lib/vela/toolbar-extensions';
 import { mountToolbarSlot, type ToolbarSlot } from '@/lib/vela/toolbar-slot';
 import { mountTopbarSlot, mountTopbarSyncSlot } from '@/lib/vela/topbar-slot';
 import { attachTouchDblclickGuard } from '@/lib/vela/touch-dblclick-guard';
 import { attachTouchEditGuard } from '@/lib/vela/touch-edit-guard';
+import { ensureValuesMarksLayer } from '@/lib/vela/values-tooltip';
 import { barsToFill, shortOfView } from '@/lib/vela/view-bars';
 import { bindSymbolWatermark, mountWatermarkBrand } from '@/lib/vela/watermark';
 import {
@@ -661,6 +674,17 @@ function createMarketsProvider(
     name,
     displayName: exchangeName(exchange),
     // History pages straight from the exchange, as the perps chart (#2407)
+    // Side-by-side history pages (#2411): four at once while they go to
+    // the exchange, the provider's api budget otherwise
+    historyConcurrency: directHistoryConcurrency(
+      { exchange, simulated: false, priceType: 'last' },
+      DEFAULT_HISTORY_CONCURRENCY,
+    ),
+    historyPageRows: historyPageRows({
+      exchange,
+      simulated: false,
+      priceType: 'last',
+    }),
     fetchCandles: withDirectHistory(
       { exchange, simulated: false, priceType: 'last' },
       async ({ symbol, interval, limit, before }) => {
@@ -956,6 +980,10 @@ export function MarketsChart({
   const [cellIds, setCellIds] = useState<readonly string[]>([]);
   /** The drawing toolbar's host group (lock / hide / remove, toolbar-slot.ts) */
   const [toolbarSlot, setToolbarSlot] = useState<ToolbarSlot | null>(null);
+  /** The magnet flyout's "Snap to indicators" row (toolbar-extensions.ts) */
+  const [magnetRow, setMagnetRow] = useState<HTMLElement | null>(null);
+  /** The toolbar's cursor cell (cursor-mode.ts, toolbar-extensions.ts) */
+  const [cursorSlot, setCursorSlot] = useState<CursorSlot | null>(null);
   /** Our indicators dialog, open on this window (indicator-override.ts) */
   const [indicatorCell, setIndicatorCell] = useState<ChartCell | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -1634,6 +1662,12 @@ export function MarketsChart({
       // The legend row's copy button (#1719): restored indicators' rows
       // render during construction
       ensureIndicatorCopyAction();
+      // Our arrow marker tool: saved drawings of it are restored during
+      // construction (arrow-marker.ts)
+      ensureArrowMarker();
+      // The long-press values tooltip's marks (values-tooltip.ts): a layer,
+      // picked up when the renderers mount
+      ensureValuesMarksLayer();
       // Our indicators dialog in place of Vela's: read once, at construction
       offs.push(retainIndicatorOverride());
       // The price axis ⊕'s geometry (plot-geometry.ts): renderers pick a
@@ -1776,6 +1810,12 @@ export function MarketsChart({
       );
       // The drawing toolbar's lock / hide / remove (toolbar-slot.ts)
       setToolbarSlot(mountToolbarSlot(box));
+      // Its hooks into Vela: arrow marker under Arrows, the measure tip,
+      // snap to indicators, lock indicators (toolbar-extensions.ts)
+      const dtbExt = attachToolbarExtensions(w, box, NO_INTERNAL);
+      offs.push(dtbExt.dispose);
+      setMagnetRow(dtbExt.magnetRow);
+      setCursorSlot(dtbExt.cursorSlot);
       // The maximized window survives a refresh (#1763, maximize-memory.ts),
       // kept apart from the perps grid's
       const cellMaximize = rememberMaximizedCell(w, undefined, 'markets');
@@ -1965,6 +2005,8 @@ export function MarketsChart({
       setSlot(null);
       setEndSlot(null);
       setToolbarSlot(null);
+      setMagnetRow(null);
+      setCursorSlot(null);
       setCellIds([]);
       setActiveId(null);
       providersRef.current.clear();
@@ -2112,6 +2154,13 @@ export function MarketsChart({
               trading={false}
             />,
             toolbarSlot.el,
+          )
+        : null}
+      {magnetRow ? createPortal(<MagnetSnapRow />, magnetRow) : null}
+      {cursorSlot
+        ? createPortal(
+            <CursorButton slot={cursorSlot} refocus={refocus} />,
+            cursorSlot.el,
           )
         : null}
       {/* Favorite drawing tools, arming them on the active window */}

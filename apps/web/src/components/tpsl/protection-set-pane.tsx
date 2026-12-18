@@ -653,14 +653,29 @@ function PreviewList({
     }`;
   // #1580 / #1595: a stop whose breakeven the submit switches says so,
   // whether it is amended in place or migrated to another carrier
+  // The ladder flip (#2232) the same way, after the breakeven one
   const withBreakeven = (i: PreviewItem, text: string) =>
-    i.breakevenTo === undefined
-      ? text
-      : `${text} · ${t(
-          i.breakevenTo
-            ? 'tpsl-preview-breakeven-off-to-on'
-            : 'tpsl-preview-breakeven-on-to-off',
-        )}`;
+    [
+      text,
+      ...(i.breakevenTo === undefined
+        ? []
+        : [
+            t(
+              i.breakevenTo
+                ? 'tpsl-preview-breakeven-off-to-on'
+                : 'tpsl-preview-breakeven-on-to-off',
+            ),
+          ]),
+      ...(i.ladderTo === undefined
+        ? []
+        : [
+            t(
+              i.ladderTo
+                ? 'tpsl-preview-ladder-off-to-on'
+                : 'tpsl-preview-ladder-on-to-off',
+            ),
+          ]),
+    ].join(' · ');
   const groups: [string, PreviewItem[], (i: PreviewItem) => string][] = [
     [
       t('tpsl-preview-migrated'),

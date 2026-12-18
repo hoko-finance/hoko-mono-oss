@@ -220,6 +220,46 @@ interface UiState {
    */
   perpHideOption: PerpHideOption;
   /**
+   * The drawing toolbar's lock button: which of its menu options the icon
+   * runs — the one picked last, like the eye. Per device, same reason. Read
+   * through `resolvePerpLockOption` (old versions lack the field)
+   */
+  perpLockOption: PerpLockOption;
+  /**
+   * The lock menu's "Lock indicators": the user's indicators can't be
+   * removed, re-configured or moved to another pane from the chart (legend
+   * ×, ⚙, move, double-click, middle click; the trash and right-click
+   * "remove all indicators"; the indicator dialog's remove) until unlocked —
+   * see lib/vela/indicator-lock.ts. Vela has no lock on indicators, so it is
+   * a flag of ours over every chart of the page, not a property of each
+   * indicator, and covers ones added while it is on. Per device like the
+   * other toolbar habits. Read through `=== true`
+   */
+  perpIndicatorsLocked: boolean;
+  /**
+   * The magnet menu's "Snap to indicators" (lib/vela/indicator-snap.ts): with
+   * the magnet on, drawings also snap to indicator lines. Off by default
+   * (Vela's magnet: candles only). Per device like the magnet itself, which
+   * Vela keeps in memory. Read through `=== true`
+   */
+  perpSnapToIndicators: boolean;
+  /**
+   * The drawing toolbar's cursor menu (lib/vela/cursor-mode.ts, after
+   * TradingView): cross (Vela's crosshair, the default), horizontal or
+   * vertical line only, dot, arrow. Per device, like the magnet. Read
+   * through `resolveCursorMode`
+   */
+  perpCursorMode: CursorMode;
+  /**
+   * The cursor menu's "Values tooltip on long press"
+   * (lib/vela/values-tooltip.ts). Off by default: on, a mouse held still
+   * on the chart no longer starts a pan when it then moves. Read through
+   * `=== true`
+   */
+  perpValuesTooltip: boolean;
+  /** Its settings (the lookback count / ATR it draws). Read through `resolveValuesTooltipSettings` */
+  perpValuesTooltipSettings: Partial<ValuesTooltipSettings>;
+  /**
    * Desktop: the top bar is unpinned (auto-hide; the nav hangs on the
    * "clothesline" when the pointer reaches the top centre, see
    * components/clothesline-nav.tsx). Per device, like the theme: it's about
@@ -286,6 +326,12 @@ interface UiState {
   setPerpRemoveLockedDrawings: (on: boolean) => void;
   setPerpIndicatorsAboveCandles: (on: boolean) => void;
   setPerpHideOption: (option: PerpHideOption) => void;
+  setPerpLockOption: (option: PerpLockOption) => void;
+  setPerpIndicatorsLocked: (locked: boolean) => void;
+  setPerpSnapToIndicators: (on: boolean) => void;
+  setPerpCursorMode: (mode: CursorMode) => void;
+  setPerpValuesTooltip: (on: boolean) => void;
+  setPerpValuesTooltipSettings: (s: Partial<ValuesTooltipSettings>) => void;
   setOptionBookTab: (tab: UiState['optionBookTab']) => void;
   setOptionChartTimeframe: (tf: ChartInterval) => void;
   setOptionCandlePriceType: (v: OptionCandlePriceType) => void;
@@ -430,6 +476,82 @@ export function resolvePerpHideOption(stored: unknown): PerpHideOption {
   );
 }
 
+/**
+ * The drawing toolbar's lock menu, in menu order: drawings (Vela's own
+ * `locked` on each drawing), indicators (our flag, `perpIndicatorsLocked`),
+ * both
+ */
+export const PERP_LOCK_OPTIONS = ['drawings', 'indicators', 'all'] as const;
+export type PerpLockOption = (typeof PERP_LOCK_OPTIONS)[number];
+/** What the button did before it had a menu: lock all drawings */
+export const DEFAULT_PERP_LOCK_OPTION: PerpLockOption = 'drawings';
+
+/** The drawing toolbar's cursor modes, in menu order (lib/vela/cursor-mode.ts) */
+export const CURSOR_MODES = [
+  'cross',
+  'horizontal',
+  'vertical',
+  'dot',
+  'arrow',
+] as const;
+export type CursorMode = (typeof CURSOR_MODES)[number];
+export const DEFAULT_CURSOR_MODE: CursorMode = 'cross';
+
+export function resolveCursorMode(stored: unknown): CursorMode {
+  return CURSOR_MODES.find((m) => m === stored) ?? DEFAULT_CURSOR_MODE;
+}
+
+/**
+ * The long-press values tooltip's settings (user, 2026-12-18: after the
+ * hover lookback + ATR study's — whether to draw the lookback count and how
+ * many bars, whether to show the ATR, its length and multiple)
+ */
+export interface ValuesTooltipSettings {
+  showCount: boolean;
+  lookback: number;
+  showAtr: boolean;
+  atrLength: number;
+  atrMult: number;
+}
+
+/** The hover ruler study's defaults (hover-ruler.ts `DEFAULT_HOVER_RULER`) */
+export const DEFAULT_VALUES_TOOLTIP_SETTINGS: ValuesTooltipSettings = {
+  showCount: true,
+  lookback: 20,
+  showAtr: true,
+  atrLength: 14,
+  atrMult: 0.5,
+};
+
+const clampNum = (v: unknown, min: number, max: number, dflt: number) =>
+  typeof v === 'number' && Number.isFinite(v)
+    ? Math.min(max, Math.max(min, v))
+    : dflt;
+
+/** Stored (maybe old, partial or hand-edited) → usable settings */
+export function resolveValuesTooltipSettings(
+  stored: unknown,
+): ValuesTooltipSettings {
+  const s = (stored && typeof stored === 'object' ? stored : {}) as Record<
+    string,
+    unknown
+  >;
+  const d = DEFAULT_VALUES_TOOLTIP_SETTINGS;
+  return {
+    showCount: typeof s.showCount === 'boolean' ? s.showCount : d.showCount,
+    lookback: Math.round(clampNum(s.lookback, 1, 500, d.lookback)),
+    showAtr: typeof s.showAtr === 'boolean' ? s.showAtr : d.showAtr,
+    atrLength: Math.round(clampNum(s.atrLength, 1, 200, d.atrLength)),
+    atrMult: clampNum(s.atrMult, 0.1, 10, d.atrMult),
+  };
+}
+
+export function resolvePerpLockOption(stored: unknown): PerpLockOption {
+  return (
+    PERP_LOCK_OPTIONS.find((o) => o === stored) ?? DEFAULT_PERP_LOCK_OPTION
+  );
+}
+
 export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
@@ -464,6 +586,12 @@ export const useUiStore = create<UiState>()(
       perpSessionShades: {},
       perpIndicatorsAboveCandles: false,
       perpHideOption: DEFAULT_PERP_HIDE_OPTION,
+      perpLockOption: DEFAULT_PERP_LOCK_OPTION,
+      perpIndicatorsLocked: false,
+      perpSnapToIndicators: false,
+      perpCursorMode: DEFAULT_CURSOR_MODE,
+      perpValuesTooltip: false,
+      perpValuesTooltipSettings: {},
       optionBookTab: 'book',
       optionMode: 'novice',
       optionChartTimeframe: '1H',
@@ -569,6 +697,22 @@ export const useUiStore = create<UiState>()(
         set({ perpIndicatorsAboveCandles }),
       setPerpHideOption: (option) =>
         set({ perpHideOption: resolvePerpHideOption(option) }),
+      setPerpLockOption: (option) =>
+        set({ perpLockOption: resolvePerpLockOption(option) }),
+      setPerpIndicatorsLocked: (perpIndicatorsLocked) =>
+        set({ perpIndicatorsLocked }),
+      setPerpSnapToIndicators: (perpSnapToIndicators) =>
+        set({ perpSnapToIndicators }),
+      setPerpCursorMode: (mode) =>
+        set({ perpCursorMode: resolveCursorMode(mode) }),
+      setPerpValuesTooltip: (perpValuesTooltip) => set({ perpValuesTooltip }),
+      setPerpValuesTooltipSettings: (patch) =>
+        set((s) => ({
+          perpValuesTooltipSettings: resolveValuesTooltipSettings({
+            ...resolveValuesTooltipSettings(s.perpValuesTooltipSettings),
+            ...patch,
+          }),
+        })),
       setOptionBookTab: (optionBookTab) => set({ optionBookTab }),
       setOptionMode: (optionMode) => set({ optionMode }),
       setOptionChartTimeframe: (optionChartTimeframe) =>

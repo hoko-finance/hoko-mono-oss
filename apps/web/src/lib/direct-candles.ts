@@ -44,6 +44,60 @@ export function resetDirectCandles(): void {
   failures.clear();
 }
 
+/**
+ * History pages in flight at once when they go straight to the exchange
+ * (#2411): each user's own IP — OKX history-candles 20 / 2s, Bitget 20 / s —
+ * so a page left of four pages goes out in one round trip. Through the api
+ * the provider's own `DEFAULT_HISTORY_CONCURRENCY` (one egress IP site-wide)
+ */
+export const DIRECT_HISTORY_CONCURRENCY = 4;
+
+/**
+ * The provider's `historyConcurrency` for a chart: `DIRECT_HISTORY_CONCURRENCY`
+ * while its history pages can go to the exchange, else `fallback` — a pair
+ * this exchange can't serve from the browser (Bitget demo), or one that has
+ * stopped trying after repeated failures. Read at every page left, so the
+ * fan-out narrows the moment pages start going to the api
+ */
+export function directHistoryConcurrency(
+  ctx: DirectCandlesContext,
+  fallback: number,
+): () => number {
+  const key = `${ctx.exchange}|${ctx.simulated ? 'demo' : 'live'}`;
+  // Whether this exchange / environment has a browser path at all: ask the
+  // shared request builder with any perp page (the answer depends only on
+  // the pair)
+  const reachable =
+    directHistoryRequest({
+      exchange: ctx.exchange,
+      simulated: ctx.simulated,
+      symbol: 'BTC-USDT-PERP',
+      interval: '1H',
+      priceType: ctx.priceType,
+      before: 1,
+      limit: 1,
+    }) !== null;
+  return () =>
+    reachable && (failures.get(key) ?? 0) < DIRECT_MAX_FAILURES
+      ? DIRECT_HISTORY_CONCURRENCY
+      : fallback;
+}
+
+/**
+ * Bars one history page holds per exchange and price type (#2411): Bitget's
+ * history-candles 100 whatever the ask (90 on daily, its 90-day window —
+ * the provider learns that on the first short page), OKX's trade-price
+ * history 300 (the api's cap; the adapter asks for 300), its mark / index
+ * history 100. The same through the api, which asks the exchange the same
+ * way (`@hoko/public-candles`). Undefined = unknown: the provider learns it
+ * from the first page
+ */
+export function historyPageRows(ctx: DirectCandlesContext): number | undefined {
+  if (ctx.exchange === 'bitget') return 100;
+  if (ctx.exchange === 'okx') return ctx.priceType === 'last' ? 300 : 100;
+  return undefined;
+}
+
 export interface DirectCandlesContext {
   exchange: string;
   simulated: boolean;

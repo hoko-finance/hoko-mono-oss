@@ -4060,6 +4060,23 @@ export const perp = {
     en: 'Unconfirmed: goes away if price runs further, or after {n} bars',
   },
   'perp-fan-title': { zh: '均线多空发散', en: 'Moving Average Fan' },
+  'perp-vol-title': { zh: '成交量（带均线）', en: 'Volume with MA' },
+  'perp-vol-short-title': { zh: '量 MA', en: 'Vol MA' },
+  'perp-vol-series': { zh: '成交量', en: 'Volume' },
+  'perp-vol-group-volume': { zh: '成交量', en: 'Volume' },
+  'perp-vol-colors': { zh: '上涨 / 下跌颜色', en: 'Up / down colors' },
+  'perp-vol-prev-close': {
+    zh: '按前一根收盘价着色',
+    en: 'Color based on previous close',
+  },
+  'perp-vol-prev-close-tip': {
+    zh: '开启：收盘价不低于前一根收盘价为上涨色；关闭：按本根收盘价对开盘价',
+    en: 'On: up when the close is not below the previous close. Off: close against this bar’s open',
+  },
+  'perp-vol-show': { zh: '显示', en: 'Show' },
+  'perp-vol-line': { zh: '线宽 / 线型', en: 'Width / line style' },
+  'perp-vol-ma-1': { zh: '均线 1', en: 'MA 1' },
+  'perp-vol-ma-2': { zh: '均线 2', en: 'MA 2' },
   'perp-fan-short-title': { zh: '均线发散', en: 'MA Fan' },
   'perp-fan-group': { zh: '均线多空发散', en: 'Moving Average Fan' },
   'perp-fan-length-1': { zh: '均线 1（短期）', en: 'MA 1 (Short)' },
@@ -5360,6 +5377,100 @@ export const perp = {
   'perp-chart-unlock-drawings': {
     zh: '解锁所有画线',
     en: 'Unlock all drawings',
+  },
+  // Its menu (lib/vela/lock-menu.ts, 2026-12-18) and what the icon says it
+  // does for the other two options
+  'perp-chart-lock-option-drawings': { zh: '锁定画线', en: 'Lock drawings' },
+  'perp-chart-lock-option-indicators': {
+    zh: '锁定指标',
+    en: 'Lock indicators',
+  },
+  'perp-chart-lock-option-all': { zh: '全部锁定', en: 'Lock all' },
+  'perp-chart-lock-indicators': {
+    zh: '锁定所有指标',
+    en: 'Lock all indicators',
+  },
+  'perp-chart-unlock-indicators': {
+    zh: '解锁所有指标',
+    en: 'Unlock all indicators',
+  },
+  'perp-chart-lock-all': {
+    zh: '锁定所有画线和指标',
+    en: 'Lock all drawings and indicators',
+  },
+  'perp-chart-unlock-all': {
+    zh: '解锁所有画线和指标',
+    en: 'Unlock all drawings and indicators',
+  },
+  'perp-chart-lock-more': { zh: '更多锁定选项', en: 'More lock options' },
+  // A locked indicator's blocked edit (lib/vela/indicator-lock.ts), and the
+  // remove items that stay greyed out while indicators are locked
+  'perp-chart-indicators-locked': {
+    zh: '指标已锁定，可在左侧工具栏的锁定菜单里解锁',
+    en: 'Indicators are locked. Unlock them from the lock menu on the left toolbar',
+  },
+  'perp-chart-indicators-locked-short': {
+    zh: '指标已锁定',
+    en: 'Indicators locked',
+  },
+  // The magnet menu's switch (lib/vela/indicator-snap.ts)
+  'perp-chart-snap-to-indicators': {
+    zh: '吸附到指标',
+    en: 'Snap to indicators',
+  },
+  // The drawing toolbar's cursor menu (lib/vela/cursor-mode.ts, after
+  // TradingView's)
+  'perp-chart-cursor-cross': { zh: '十字', en: 'Cross' },
+  'perp-chart-cursor-horizontal': { zh: '横线光标', en: 'Horizontal cursor' },
+  'perp-chart-cursor-vertical': { zh: '竖线光标', en: 'Vertical cursor' },
+  'perp-chart-cursor-dot': { zh: '点', en: 'Dot' },
+  'perp-chart-cursor-arrow': { zh: '箭头', en: 'Arrow' },
+  'perp-chart-cursor-more': { zh: '光标样式', en: 'Cursor options' },
+  'perp-chart-values-tooltip': {
+    zh: '长按显示数值提示',
+    en: 'Values tooltip on long press',
+  },
+  'perp-chart-values-tooltip-settings': {
+    zh: '数值提示设置…',
+    en: 'Values tooltip settings…',
+  },
+  // The card itself (lib/vela/values-tooltip.ts)
+  'perp-chart-values-open': { zh: '开', en: 'Open' },
+  'perp-chart-values-high': { zh: '高', en: 'High' },
+  'perp-chart-values-low': { zh: '低', en: 'Low' },
+  'perp-chart-values-close': { zh: '收', en: 'Close' },
+  'perp-chart-values-change': { zh: '涨跌', en: 'Change' },
+  'perp-chart-values-volume': { zh: '成交量', en: 'Vol' },
+  'perp-chart-values-turnover': { zh: '成交额', en: 'Turnover' },
+  'perp-chart-values-turnover-prev': {
+    zh: '= 前一根的 {pct}%（{prev}）',
+    en: '= {pct}% of prev: {prev}',
+  },
+  // Its settings dialog (lib/vela/values-tooltip-settings.tsx)
+  'perp-chart-values-settings-title': {
+    zh: '长按数值提示',
+    en: 'Values tooltip on long press',
+  },
+  'perp-chart-values-settings-desc': {
+    zh: '长按 K 线时，除数值卡片外在图上同时画出回看计数与 ATR 线段（同「回看与 ATR」指标）。',
+    en: 'While a bar is held, the chart also shows the lookback count and the ATR segments, as the Hover lookback + ATR study draws them.',
+  },
+  'perp-chart-values-show-count': {
+    zh: '显示回看计数',
+    en: 'Show lookback count',
+  },
+  'perp-chart-values-lookback': { zh: '回看根数', en: 'Lookback bars' },
+  'perp-chart-values-show-atr': { zh: '显示 ATR', en: 'Show ATR' },
+  'perp-chart-values-atr-length': { zh: 'ATR 周期', en: 'ATR length' },
+  'perp-chart-values-atr-mult': { zh: 'ATR 倍数', en: 'ATR multiple' },
+  // The drawing toolbar's Arrows section (lib/vela/arrow-marker.ts):
+  // TradingView's "Arrow marker", a filled arrow between two points
+  'perp-chart-arrow-marker': { zh: '箭头标记', en: 'Arrow marker' },
+  // The measure button's tooltip (lib/vela/measure-tip.ts): name, then the
+  // Shift shortcut "⇧ + click on the chart"
+  'perp-chart-measure-tip-click': {
+    zh: '点击图表',
+    en: 'Click on the chart',
   },
   // The drawing toolbar's eye button and menu (lib/vela/hide-menu.ts,
   // #1729). Every chart of a split layout; positions and orders come back

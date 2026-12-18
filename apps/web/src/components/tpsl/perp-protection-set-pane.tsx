@@ -385,6 +385,7 @@ function usePerpProtectionAdapter({
         existing: st.existing,
         removed: st.removed,
         breakeven: st.breakeven,
+        ladder: st.ladder,
         nativeUnavailable,
         backstops,
         tpFilled,
