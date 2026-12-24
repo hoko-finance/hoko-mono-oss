@@ -4,45 +4,21 @@ import { type CandlePriceType, type ExchangeId, type Fill } from '@hoko/schemas'
 import { type ReactNode } from 'react';
 import type { PriceLevel } from '@/lib/chart-overlays';
 import { type ThemeColors } from '@/lib/chart-theme';
+import { type ChartActivity } from './activity-dock';
 import { type BidAskShown } from './bid-ask';
 import { type LayoutDoc, type LayoutSync } from './chart-layout-sync';
+import { type SessionMode } from './chart-session';
 import type { ChartShortcuts } from './chart-shortcuts';
+import { type LineActionCallbacks } from './chart-trading';
 import type { ChartVisibility } from './chart-visibility';
 import { type OrderDragCallbacks } from './order-interaction';
 import { type OrderLineDraw } from './order-layer';
+import type { PickOrder, PickSizeText, PriceBand } from './pick-orders';
 import { type PositionDefaultProps } from './position-defaults';
 import { type PositionOneClickRisk } from './position-one-click';
 import { type PositionOrderEntry } from './position-order-menu';
-export interface LineActionCallbacks {
-    close: (key: string) => void;
-    button: (key: string, id: string, ref?: number) => void;
-    hover: (key: string | undefined, anchor?: LabelAnchor) => void;
-    labelHover?: (key: string | undefined, anchor?: LabelAnchor, ref?: number) => void;
-    tap?: (key: string, anchor: LabelAnchor) => void;
-    buttonDrag?: OrderDragCallbacks['buttonDrag'];
-    buttonTitle?: (key: string, id: string) => string | undefined;
-    buttonHover?: (key: string | undefined, id: string | undefined) => void;
-    drag?: {
-        start: (key: string) => void;
-        move: (key: string, price: number, pricePerPx?: number) => void;
-        end: (key: string, price: number, ref: number | undefined, pricePerPx?: number) => void;
-    };
-    lineTitle?: (key: string) => string | undefined;
-    openEditor?: {
-        can: (key: string) => boolean;
-        open: (key: string) => void;
-    };
-}
-export interface LabelAnchor {
-    left: number;
-    right: number;
-    top: number;
-    bottom: number;
-}
-import { type SessionMode } from './chart-session';
-import { type PickOrder, type PickSizeText, type PriceBand } from './pick-orders';
 import { type ChartReplay } from './replay';
-import { type ReplayHistoryInput } from './replay-history';
+import type { ReplayHistoryInput } from './replay-history';
 import { type ChartGrid } from './split-layout';
 import { type ChartTimeframe } from './timeframes';
 export interface PerpVelaChartProps {
@@ -94,6 +70,7 @@ export interface PerpVelaChartProps {
         tall: boolean;
         onToggle: () => void;
     };
+    activity?: ChartActivity | undefined;
     replay?: ChartReplay;
     replayHistory?: ReplayHistoryData;
     layout?: ChartGrid;

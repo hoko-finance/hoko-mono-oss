@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { fireEvent, render, within } from '@testing-library/react';
 import { t } from '@/i18n';
+import { fmtCompactUsd } from '@/lib/perp-format';
 import { setupDom, typeInto } from '../../test/dom';
 import {
   cycleTab,
@@ -186,6 +187,29 @@ describe('SymbolSearchDialog (#2286)', () => {
     expect(
       body.queryByLabelText(t('perp-add-v0-watchlist', { v0: 'BTCUSDTX' })),
     ).toBeNull();
+  });
+
+  test('24h turnover per venue: on the row, in the detail and on the other ways to trade', () => {
+    const okx = row('okx', 'BTCUSDT.P', { turnover24h: 8_290_000_000 });
+    const binance = row('binance', 'BTCUSDT.P', {
+      turnover24h: 10_100_000_000,
+    });
+    const quiet = row('bitget', 'BTCUSDT.P');
+    const { container } = open({
+      rows: [okx, binance, quiet],
+      detailOf: () => ({ alternatives: [binance, quiet] }),
+    });
+    const itemText = (id: string) =>
+      container.querySelector(`[cmdk-item][data-value="${id}"]`)?.textContent;
+    expect(itemText('okx:BTCUSDT.P')).toContain(fmtCompactUsd(8.29e9));
+    expect(itemText('binance:BTCUSDT.P')).toContain(fmtCompactUsd(1.01e10));
+    // Not known: no number at all
+    expect(itemText('bitget:BTCUSDT.P')).not.toContain('$');
+    const aside = container.querySelector('aside')?.textContent ?? '';
+    expect(aside).toContain(
+      `${t('markets-search-turnover-24h')} ${fmtCompactUsd(8.29e9)}`,
+    );
+    expect(aside).toContain(fmtCompactUsd(1.01e10));
   });
 
   test('loading says so instead of "no match"', () => {

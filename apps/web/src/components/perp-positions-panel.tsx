@@ -21,7 +21,7 @@ import {
   planTpslUnreadable,
 } from '@hoko/schemas';
 import { cn, Tooltip, TooltipContent, TooltipTrigger } from '@hoko/ui';
-import { Check, Copy, Pencil, Plus } from 'lucide-react';
+import { Check, Copy, Pencil, Plus, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
   createContext,
@@ -88,7 +88,7 @@ import { PerpPositionTpslDialog } from '@/components/tpsl/perp-position-tpsl-dia
 import { PerpRowTpslAmendDialog } from '@/components/tpsl/perp-row-tpsl-amend-dialog';
 import { TpslNote } from '@/components/tpsl-note';
 import { TradeNoteEntry, useTradeNoteAddAction } from '@/components/trade-note';
-import { TtlRemaining, ttlHintText } from '@/components/ttl-remaining';
+import { planTtl, TtlRemaining, ttlHintText } from '@/components/ttl-remaining';
 import { useAccountPositionsStream } from '@/hooks/use-account-stream';
 import { usePositionTicker } from '@/hooks/use-position-ticker';
 import { currentLang, joinSep, t } from '@/i18n';
@@ -2329,6 +2329,13 @@ export function reverseRequestOf(p: PerpPanelPosition, exchange: ExchangeId) {
 }
 
 /**
+ * What the confirm dialog below is asking about. `breakEven` = "保本全平"
+ * (Close all at break-even) on its own, from the chart's touch tap menu: the
+ * user already picked it there, so the dialog offers no market close
+ */
+export type PositionConfirmMode = 'closeAll' | 'reverse' | 'breakEven';
+
+/**
  * Confirm dialog for market close-all / flip. The position row and the
  * contract chart's position line (#1043) open **the same one**: same copy,
  * position summary, and no-closing-while-pending; submission goes through
@@ -2352,7 +2359,7 @@ export function PositionMarketConfirm({
   exchange: ExchangeId;
   simulated: boolean | undefined;
   tick: string | undefined;
-  mode: 'closeAll' | 'reverse';
+  mode: PositionConfirmMode;
   /**
    * Request in flight: can't close, buttons disabled (so users don't think it
    * was canceled, same as cancel)
@@ -2360,7 +2367,7 @@ export function PositionMarketConfirm({
   pending: boolean;
   onConfirm: () => void;
   /**
-   * "保本全平" (Close all at break-even), close-all only: called with the
+   * "保本全平" (Close all at break-even), not for reverse: called with the
    * limit price (the exchange's break-even snapped to tick on the no-loss
    * side, breakEvenClosePrice). Absent = no such button
    */
@@ -2372,6 +2379,7 @@ export function PositionMarketConfirm({
   // mustn't print a price different from the row's
   const view = usePositionPnlView(p, exchange);
   const reverse = mode === 'reverse';
+  const breakEvenOnly = mode === 'breakEven';
   const priceDp = decimalsOf(tick);
   const breakEven =
     !reverse && onBreakEven
@@ -2418,12 +2426,16 @@ export function PositionMarketConfirm({
         <div className='font-semibold text-sm'>
           {reverse
             ? t('perp-reverse-position')
-            : t('perp-close-whole-position-market')}
+            : breakEvenOnly
+              ? t('perp-close-whole-position-break-even')
+              : t('perp-close-whole-position-market')}
         </div>
         <div className='text-[11px] text-muted-foreground'>
           {reverse
             ? t('perp-closes-current-position-against-book-then')
-            : t('perp-closes-whole-position-against-book-right')}
+            : breakEvenOnly
+              ? breakEvenHint
+              : t('perp-closes-whole-position-against-book-right')}
         </div>
         <ConfirmDetail
           rows={positionDetailRows(p, exchange, simulated, base, quote, tick, {
@@ -2456,9 +2468,16 @@ export function PositionMarketConfirm({
                       if (breakEven !== undefined)
                         onBreakEven(decStr(breakEven, priceDp || 8));
                     }}
-                    className='flex-1 rounded-lg border border-destructive py-2.5 font-bold text-destructive text-sm hover:bg-destructive/10 disabled:opacity-60'
+                    className={cn(
+                      'flex-1 rounded-lg py-2.5 font-bold text-sm disabled:opacity-60',
+                      breakEvenOnly
+                        ? 'bg-destructive text-destructive-foreground hover:brightness-110'
+                        : 'border border-destructive text-destructive hover:bg-destructive/10',
+                    )}
                   >
-                    {t('perp-close-all-break-even')}
+                    {breakEvenOnly && pending
+                      ? t('positions-closing')
+                      : t('perp-close-all-break-even')}
                   </button>
                 </span>
               </TooltipTrigger>
@@ -2467,23 +2486,26 @@ export function PositionMarketConfirm({
               </TooltipContent>
             </Tooltip>
           ) : null}
-          <button
-            type='button'
-            disabled={pending}
-            onClick={onConfirm}
-            className='flex-1 rounded-lg bg-destructive py-2.5 font-bold text-destructive-foreground text-sm hover:brightness-110 disabled:opacity-60'
-          >
-            {reverse
-              ? pending
-                ? t('perp-reversing')
-                : t('perp-reverse-confirm')
-              : pending
-                ? t('positions-closing')
-                : t('perp-close-all-market')}
-          </button>
+          {breakEvenOnly ? null : (
+            <button
+              type='button'
+              disabled={pending}
+              onClick={onConfirm}
+              className='flex-1 rounded-lg bg-destructive py-2.5 font-bold text-destructive-foreground text-sm hover:brightness-110 disabled:opacity-60'
+            >
+              {reverse
+                ? pending
+                  ? t('perp-reversing')
+                  : t('perp-reverse-confirm')
+                : pending
+                  ? t('positions-closing')
+                  : t('perp-close-all-market')}
+            </button>
+          )}
         </div>
-        {!reverse && onBreakEven ? (
-          // Touch only (no hover for the Tooltip above)
+        {mode === 'closeAll' && onBreakEven ? (
+          // Touch only (no hover for the Tooltip above); the break-even
+          // dialog says it at the top instead
           <div className='pointer-coarse:block hidden text-[11px] text-muted-foreground leading-snug'>
             {breakEvenHint}
           </div>
@@ -2685,7 +2707,7 @@ function OrderRow({
    */
   const provenance = (
     <>
-      <OrderOriginTag origin={order.origin} />
+      <OrderOriginTag origin={order.origin} triggerLeg={order.triggerLeg} />
       <ExecKindTag kind={order.kind} />
     </>
   );
@@ -4735,6 +4757,7 @@ function PlanOrderRow({
 }) {
   const { base, quote } = parsePerpSymbol(o.symbol);
   const cancel = useCancelPerpPlanOrder();
+  const ttl = planTtl(o);
   const [amending, setAmending] = useState(false);
   /**
    * The pencil in the "止盈/止损触发价" (TP/SL trigger price) column: amends
@@ -5083,6 +5106,11 @@ function PlanOrderRow({
               simulated={simulated}
               className={CHIP_SIZE}
             />
+            {ttl ? (
+              <CardChip hint={ttlHintText(ttl.ttlMinutes)}>
+                <TtlRemaining {...ttl} />
+              </CardChip>
+            ) : null}
             {o.paused ? (
               <CardChip tone='warning' hint={pausedHint}>
                 {t('misc-paused')}
@@ -5273,6 +5301,14 @@ function PlanOrderRow({
           </span>
           <span>
             <span className='font-sans text-[11px]'>{statusCell}</span>
+            {ttl ? (
+              <Hint
+                className='ml-1 whitespace-nowrap rounded bg-secondary px-1 font-sans text-[10px]'
+                text={ttlHintText(ttl.ttlMinutes)}
+              >
+                <TtlRemaining {...ttl} />
+              </Hint>
+            ) : null}
             <OrderIdCopy orderId={o.planOrderId} />
           </span>
         </div>
@@ -7438,6 +7474,7 @@ type PanelTab = 'orders' | 'positions' | 'orderHistory' | 'fillHistory';
 export function PerpPositionsPanel({
   onPickInstrument,
   initialTab,
+  onCloseFloat,
 }: {
   /**
    * Callback when a contract name in "当前委托" (Open orders) / "当前仓位"
@@ -7456,6 +7493,13 @@ export function PerpPositionsPanel({
    * lib/trade-page-carry.ts); defaults to "当前委托" (Open orders)
    */
   initialTab?: PanelTab;
+  /**
+   * Given while the page floats this panel over the expanded chart: it fills
+   * the box it's given, the rows scroll inside it, and the header gets a ×
+   * calling this. Only styles change, so the open tab, loaded history pages
+   * and an open dialog carry over between the two
+   */
+  onCloseFloat?: (() => void) | undefined;
 } = {}) {
   const [tab, setTab] = useState<PanelTab>(initialTab ?? 'orders');
   /**
@@ -7711,10 +7755,20 @@ export function PerpPositionsPanel({
    */
   const { sync, exhausted: syncExhausted } = usePerpAutoSync(active.stale);
 
+  const floating = onCloseFloat !== undefined;
+
   return (
     <PickInstrumentContext.Provider value={onPickInstrument}>
-      <div className='overflow-hidden rounded-lg border border-input bg-card'>
-        <div className='flex items-center gap-3 border-input border-b px-3'>
+      <div
+        className={cn(
+          'overflow-hidden rounded-lg border border-input bg-card',
+          // The chart behind has the same background, and a shadow alone
+          // barely shows on the dark theme: the border sets it apart
+          floating &&
+            'flex h-full flex-col border-muted-foreground/50 shadow-2xl',
+        )}
+      >
+        <div className='flex shrink-0 items-center gap-3 border-input border-b px-3'>
           {/* Tabs scroll horizontally rather than wrap: English labels (Open
             orders / Conditional orders…) are more than twice as long as
             Chinese, and squeezed into one line on narrow screens each would
@@ -7764,49 +7818,66 @@ export function PerpPositionsPanel({
             >
               {sync.isPending ? t('perp-syncing') : t('perp-sync')}
             </button>
+            {onCloseFloat ? (
+              <button
+                type='button'
+                aria-label={t('perp-chart-close-activity')}
+                onClick={onCloseFloat}
+                className='tap-area text-muted-foreground hover:text-foreground'
+              >
+                <X size={14} />
+              </button>
+            ) : null}
           </span>
         </div>
 
-        <StaleBar
-          show={syncExhausted}
-          syncedAt={active.syncedAt}
-          onSync={() => sync.mutate()}
-          syncing={sync.isPending}
-        />
+        {/* Always there, so floating the panel doesn't remount the tables */}
+        <div
+          className={cn(
+            floating &&
+              'scrollbar-styled min-h-0 flex-1 overflow-y-auto overscroll-contain',
+          )}
+        >
+          <StaleBar
+            show={syncExhausted}
+            syncedAt={active.syncedAt}
+            onSync={() => sync.mutate()}
+            syncing={sync.isPending}
+          />
 
-        {tab === 'orders' && (
-          /* Sub-tabs: a pill-style segmented control, distinguishing the level
+          {tab === 'orders' && (
+            /* Sub-tabs: a pill-style segmented control, distinguishing the level
            from the main tabs' underline style. Scroll horizontally rather than
            wrap, same reason as the main tabs (English labels are more than
            twice as long) */
-          <TabScrollX
-            className='border-input border-b px-3 py-2'
-            trackClassName='flex gap-1 text-[11px]'
-          >
-            {subTabs.map((item) => (
-              <button
-                key={item.key}
-                type='button'
-                onClick={() => setSub(item.key)}
-                className={cn(
-                  // 28px on touch, same as the Origin toggle / page-size select
-                  // in this tab's toolbar
-                  'pointer-coarse:min-h-7 shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 transition-colors',
-                  sub === item.key
-                    ? 'bg-secondary font-semibold text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </TabScrollX>
-        )}
+            <TabScrollX
+              className='border-input border-b px-3 py-2'
+              trackClassName='flex gap-1 text-[11px]'
+            >
+              {subTabs.map((item) => (
+                <button
+                  key={item.key}
+                  type='button'
+                  onClick={() => setSub(item.key)}
+                  className={cn(
+                    // 28px on touch, same as the Origin toggle / page-size select
+                    // in this tab's toolbar
+                    'pointer-coarse:min-h-7 shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 transition-colors',
+                    sub === item.key
+                      ? 'bg-secondary font-semibold text-foreground'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </TabScrollX>
+          )}
 
-        {tab === 'orders' && sub === 'plain' ? (
-          <>
-            <ErrorBars errors={orders.errors} />
-            {/* 11 columns don't fit normal viewport width, so scroll
+          {tab === 'orders' && sub === 'plain' ? (
+            <>
+              <ErrorBars errors={orders.errors} />
+              {/* 11 columns don't fit normal viewport width, so scroll
               horizontally rather than truncate numbers, see the note on
               ACTIVE_ORDER_CONTENT_COLS; the header must scroll with the rows,
               so it shares one min-w container with them. ScrollXHints handles
@@ -7815,455 +7886,456 @@ export function PerpPositionsPanel({
               hidden (same trade-off as scrollbar-none). min-w and the header
               only apply at md and up: small screens render cards (see
               OrderCard) and shouldn't get a scrollbar from the table width */}
-            <ScrollXHints
-              actionWidth={ACTIVE_ORDER_ACTION_W}
-              empty={orders.isPending || orders.rows.length === 0}
-            >
-              <div className='md:min-w-[1580px]'>
-                <div
-                  data-scroll-header
-                  className={cn(
-                    'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
-                    ACTIVE_ORDER_OUTER_COLS,
-                  )}
-                >
+              <ScrollXHints
+                actionWidth={ACTIVE_ORDER_ACTION_W}
+                empty={orders.isPending || orders.rows.length === 0}
+              >
+                <div className='md:min-w-[1580px]'>
                   <div
+                    data-scroll-header
                     className={cn(
-                      'grid items-center gap-2',
-                      ACTIVE_ORDER_CONTENT_COLS,
+                      'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
+                      ACTIVE_ORDER_OUTER_COLS,
                     )}
                   >
-                    <span>{t('misc-instrument')}</span>
-                    <span>{t('option-placed')}</span>
-                    <span>{t('option-side')}</span>
-                    <span>{t('order-order-type')}</span>
-                    <span>{t('order-order-price')}</span>
-                    <span>{t('perp-filled-size-order-size')}</span>
-                    <span>{t('perp-filled-value-order-value')}</span>
-                    <span>{t('perp-tp-sl-trigger-price')}</span>
-                    <span>{t('perp-tp-sl-order-price')}</span>
-                    <span>{t('order-reduce-only')}</span>
-                    <span>{t('option-status-id')}</span>
+                    <div
+                      className={cn(
+                        'grid items-center gap-2',
+                        ACTIVE_ORDER_CONTENT_COLS,
+                      )}
+                    >
+                      <span>{t('misc-instrument')}</span>
+                      <span>{t('option-placed')}</span>
+                      <span>{t('option-side')}</span>
+                      <span>{t('order-order-type')}</span>
+                      <span>{t('order-order-price')}</span>
+                      <span>{t('perp-filled-size-order-size')}</span>
+                      <span>{t('perp-filled-value-order-value')}</span>
+                      <span>{t('perp-tp-sl-trigger-price')}</span>
+                      <span>{t('perp-tp-sl-order-price')}</span>
+                      <span>{t('order-reduce-only')}</span>
+                      <span>{t('option-status-id')}</span>
+                    </div>
+                    <ActionHeader
+                      sticky={!orders.isPending && orders.rows.length > 0}
+                    />
                   </div>
-                  <ActionHeader
-                    sticky={!orders.isPending && orders.rows.length > 0}
-                  />
+                  {orders.isPending ? (
+                    <Empty text={t('shell-loading')} />
+                  ) : orders.rows.length === 0 ? (
+                    <Empty
+                      text={emptyText(
+                        t('positions-no-orders-flight'),
+                        orders.errors,
+                      )}
+                    />
+                  ) : (
+                    orders.rows.map(({ exchange, item: o }) => {
+                      // Isolated/cross + leverage badge: prefer the order's own
+                      // frozen values, falling back to matching against the
+                      // position snapshot only for history rows without them, see
+                      // orderLeverageBadge
+                      const badge = orderLeverageBadge(
+                        o,
+                        matchOrderPosition(o, exchange, positions.rows),
+                      );
+                      return (
+                        <ActiveOrderRow
+                          key={o.localOrderId}
+                          order={o}
+                          exchange={exchange}
+                          simulated={o.simulated}
+                          tick={tickOf(exchange, o.ref.symbol)}
+                          {...badge}
+                          onAmend={() => setAmending({ exchange, item: o })}
+                          onTpsl={() => setTpslEditing({ exchange, item: o })}
+                        />
+                      );
+                    })
+                  )}
                 </div>
-                {orders.isPending ? (
-                  <Empty text={t('shell-loading')} />
-                ) : orders.rows.length === 0 ? (
-                  <Empty
-                    text={emptyText(
-                      t('positions-no-orders-flight'),
-                      orders.errors,
-                    )}
-                  />
-                ) : (
-                  orders.rows.map(({ exchange, item: o }) => {
-                    // Isolated/cross + leverage badge: prefer the order's own
-                    // frozen values, falling back to matching against the
-                    // position snapshot only for history rows without them, see
-                    // orderLeverageBadge
-                    const badge = orderLeverageBadge(
-                      o,
-                      matchOrderPosition(o, exchange, positions.rows),
-                    );
-                    return (
-                      <ActiveOrderRow
-                        key={o.localOrderId}
-                        order={o}
-                        exchange={exchange}
-                        simulated={o.simulated}
-                        tick={tickOf(exchange, o.ref.symbol)}
-                        {...badge}
-                        onAmend={() => setAmending({ exchange, item: o })}
-                        onTpsl={() => setTpslEditing({ exchange, item: o })}
-                      />
-                    );
-                  })
-                )}
-              </div>
-            </ScrollXHints>
-            <LoadMore
-              hasMore={orders.hasMore}
-              loading={orders.isLoadingMore}
-              onLoad={orders.loadMore}
-            />
-          </>
-        ) : tab === 'orders' && sub !== 'plain' ? (
-          <>
-            <ErrorBars errors={planOrders.errors} />
-            {platformTriggers.data?.truncated && (
-              <div className='border-warning/30 border-b bg-warning/8 px-3 py-2 text-[11px] text-warning'>
-                {t('positions-too-many-conditional-orders-list-showing')}
-              </div>
-            )}
-            {/* The "计划委托" (Plan orders) tab's header and rows are **a
+              </ScrollXHints>
+              <LoadMore
+                hasMore={orders.hasMore}
+                loading={orders.isLoadingMore}
+                onLoad={orders.loadMore}
+              />
+            </>
+          ) : tab === 'orders' && sub !== 'plain' ? (
+            <>
+              <ErrorBars errors={planOrders.errors} />
+              {platformTriggers.data?.truncated && (
+                <div className='border-warning/30 border-b bg-warning/8 px-3 py-2 text-[11px] text-warning'>
+                  {t('positions-too-many-conditional-orders-list-showing')}
+                </div>
+              )}
+              {/* The "计划委托" (Plan orders) tab's header and rows are **a
               different set** (nine columns, see PLAN_ORDER_COLS): four more
               columns than the other two tabs (order time / order value /
               attached TP/SL / status id), which don't fit normal viewport
               width, so header and rows share one min-w container and scroll
               horizontally together (like the open orders table; min-w only
               applies at md and up, small screens render cards) */}
-            <TriggerTableShell sub={sub} empty={triggerEmpty}>
-              {sub === 'plan' ? (
-                <div
-                  data-scroll-header
-                  className={cn(
-                    'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
-                    PLAN_ORDER_OUTER_COLS,
-                  )}
-                >
+              <TriggerTableShell sub={sub} empty={triggerEmpty}>
+                {sub === 'plan' ? (
                   <div
-                    className={cn('grid items-center gap-2', PLAN_ORDER_COLS)}
+                    data-scroll-header
+                    className={cn(
+                      'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
+                      PLAN_ORDER_OUTER_COLS,
+                    )}
                   >
-                    <span>{t('misc-instrument')}</span>
-                    <span>{t('option-placed')}</span>
-                    <span>{t('option-side')}</span>
-                    <span>{t('perp-trigger-price')}</span>
-                    <span>{t('perp-order-price-after-trigger')}</span>
-                    <span>{t('perp-order-size-col')}</span>
-                    <span>{t('perp-order-value')}</span>
-                    <span>{t('perp-tp-sl-trigger-price')}</span>
-                    <span>{t('option-status-id')}</span>
+                    <div
+                      className={cn('grid items-center gap-2', PLAN_ORDER_COLS)}
+                    >
+                      <span>{t('misc-instrument')}</span>
+                      <span>{t('option-placed')}</span>
+                      <span>{t('option-side')}</span>
+                      <span>{t('perp-trigger-price')}</span>
+                      <span>{t('perp-order-price-after-trigger')}</span>
+                      <span>{t('perp-order-size-col')}</span>
+                      <span>{t('perp-order-value')}</span>
+                      <span>{t('perp-tp-sl-trigger-price')}</span>
+                      <span>{t('option-status-id')}</span>
+                    </div>
+                    <ActionHeader sticky={!triggerEmpty} />
                   </div>
-                  <ActionHeader sticky={!triggerEmpty} />
-                </div>
-              ) : sub === 'tpsl' ? (
-                <div
-                  data-scroll-header
-                  className={cn(
-                    'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
-                    TPSL_OUTER_COLS,
-                  )}
-                >
-                  <div className={cn('grid items-center gap-2', TPSL_COLS)}>
-                    <span>{t('misc-instrument')}</span>
-                    <span>{t('option-placed')}</span>
-                    <span>{t('perp-order-side')}</span>
-                    <span>{t('order-order-type')}</span>
-                    <span>{t('option-trigger')}</span>
-                    <span>{t('tpsl-order-price')}</span>
-                    <span>{t('perp-order-size-col')}</span>
-                    <span>{t('perp-order-value')}</span>
-                    <span>{t('perp-status')}</span>
+                ) : sub === 'tpsl' ? (
+                  <div
+                    data-scroll-header
+                    className={cn(
+                      'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
+                      TPSL_OUTER_COLS,
+                    )}
+                  >
+                    <div className={cn('grid items-center gap-2', TPSL_COLS)}>
+                      <span>{t('misc-instrument')}</span>
+                      <span>{t('option-placed')}</span>
+                      <span>{t('perp-order-side')}</span>
+                      <span>{t('order-order-type')}</span>
+                      <span>{t('option-trigger')}</span>
+                      <span>{t('tpsl-order-price')}</span>
+                      <span>{t('perp-order-size-col')}</span>
+                      <span>{t('perp-order-value')}</span>
+                      <span>{t('perp-status')}</span>
+                    </div>
+                    <ActionHeader sticky={!triggerEmpty} />
                   </div>
-                  <ActionHeader sticky={!triggerEmpty} />
-                </div>
-              ) : (
-                <div
-                  data-scroll-header
-                  className={cn(
-                    'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
-                    PLAN_ORDER_OUTER_COLS,
-                  )}
-                >
-                  <div className={cn('grid items-center gap-2', TRAIL_COLS)}>
-                    <span>{t('misc-instrument')}</span>
-                    <span>{t('option-placed')}</span>
-                    <span>{t('perp-order-side')}</span>
-                    <span>{t('perp-trail-offset')}</span>
-                    <span>{t('tpsl-order-price')}</span>
-                    <span>{t('perp-trigger-price')}</span>
-                    <span>{t('order-quantity')}</span>
-                    <span>{t('order-reduce-only')}</span>
-                    <span>{t('tpsl-tp-sl')}</span>
-                    <span>{t('order-status')}</span>
+                ) : (
+                  <div
+                    data-scroll-header
+                    className={cn(
+                      'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
+                      PLAN_ORDER_OUTER_COLS,
+                    )}
+                  >
+                    <div className={cn('grid items-center gap-2', TRAIL_COLS)}>
+                      <span>{t('misc-instrument')}</span>
+                      <span>{t('option-placed')}</span>
+                      <span>{t('perp-order-side')}</span>
+                      <span>{t('perp-trail-offset')}</span>
+                      <span>{t('tpsl-order-price')}</span>
+                      <span>{t('perp-trigger-price')}</span>
+                      <span>{t('order-quantity')}</span>
+                      <span>{t('order-reduce-only')}</span>
+                      <span>{t('tpsl-tp-sl')}</span>
+                      <span>{t('order-status')}</span>
+                    </div>
+                    <ActionHeader sticky={!triggerEmpty} />
                   </div>
-                  <ActionHeader sticky={!triggerEmpty} />
-                </div>
-              )}
-              {planOrders.isPending && platformTriggers.isPending ? (
-                <Empty text={t('shell-loading')} />
-              ) : triggerRows === 0 ? (
-                <Empty
-                  text={emptyText(
-                    sub === 'plan'
-                      ? t('perp-no-trigger-orders')
-                      : sub === 'tpsl'
-                        ? t('perp-no-tp-sl-orders')
-                        : t('perp-no-trailing-orders'),
-                    planOrders.errors,
-                  )}
-                />
-              ) : (
-                <>
-                  {/* The exchange side of the "止盈止损" (TP/SL) tab renders by
+                )}
+                {planOrders.isPending && platformTriggers.isPending ? (
+                  <Empty text={t('shell-loading')} />
+                ) : triggerRows === 0 ? (
+                  <Empty
+                    text={emptyText(
+                      sub === 'plan'
+                        ? t('perp-no-trigger-orders')
+                        : sub === 'tpsl'
+                          ? t('perp-no-tp-sl-orders')
+                          : t('perp-no-trailing-orders'),
+                      planOrders.errors,
+                    )}
+                  />
+                ) : (
+                  <>
+                    {/* The exchange side of the "止盈止损" (TP/SL) tab renders by
                     **group** (the two reduce-only plan orders placed by one
                     attach merged into one row, see PlanTpslGroupRow); the
                     "计划委托" (Plan orders) tab is still one order per row */}
-                  {sub === 'tpsl'
-                    ? planTpslGroups.map((g) => (
-                        <PlanTpslGroupRow
-                          key={`pl-${g.key}`}
-                          legs={g.legs}
-                          rowAmend={planRowAmend(positionItems, g.legs)}
-                          exchange={g.exchange}
-                          tick={tickOf(
-                            g.exchange,
-                            (g.legs[0] as PerpPlanOrder).symbol,
-                          )}
-                        />
-                      ))
-                    : exchangeBy[sub].map(({ exchange, item: o }) => (
-                        <PlanOrderRow
-                          key={`${exchange}-${o.planOrderId}`}
-                          order={o}
-                          exchange={exchange}
-                          simulated={o.simulated}
-                          tick={tickOf(exchange, o.symbol)}
-                        />
-                      ))}
-                  {/* The "止盈止损" (TP/SL) tab renders by **group** (all legs
+                    {sub === 'tpsl'
+                      ? planTpslGroups.map((g) => (
+                          <PlanTpslGroupRow
+                            key={`pl-${g.key}`}
+                            legs={g.legs}
+                            rowAmend={planRowAmend(positionItems, g.legs)}
+                            exchange={g.exchange}
+                            tick={tickOf(
+                              g.exchange,
+                              (g.legs[0] as PerpPlanOrder).symbol,
+                            )}
+                          />
+                        ))
+                      : exchangeBy[sub].map(({ exchange, item: o }) => (
+                          <PlanOrderRow
+                            key={`${exchange}-${o.planOrderId}`}
+                            order={o}
+                            exchange={exchange}
+                            simulated={o.simulated}
+                            tick={tickOf(exchange, o.symbol)}
+                          />
+                        ))}
+                    {/* The "止盈止损" (TP/SL) tab renders by **group** (all legs
                     placed by one order merged into one row, see
                     PlatformCondGroupRow); the other two tabs are still one leg
                     per row — their columns are all single-value, and merging
                     would silently drop the other legs' numbers in the group */}
-                  {sub === 'tpsl'
-                    ? platformTpslGroups.map((g) => (
-                        <PlatformCondGroupRow
-                          key={`pf-${g.key}`}
-                          legs={g.legs}
-                          positionQty={platformLegsPositionQty(
-                            positionItems,
-                            g.legs,
-                          )}
-                          rowAmendOf={(legs) =>
-                            platformRowAmend(positionItems, legs)
-                          }
-                          tick={tickOf(
-                            (g.legs[0] as ConditionalOrderView).exchange,
-                            (g.legs[0] as ConditionalOrderView).symbol,
-                          )}
-                        />
-                      ))
-                    : platformBy[sub].map((o) => (
-                        <PlatformCondRow
-                          key={`pf-${o.id}`}
-                          item={o}
-                          tick={tickOf(o.exchange, o.symbol)}
-                          layout={sub === 'plan' ? 'plan' : 'trail'}
+                    {sub === 'tpsl'
+                      ? platformTpslGroups.map((g) => (
+                          <PlatformCondGroupRow
+                            key={`pf-${g.key}`}
+                            legs={g.legs}
+                            positionQty={platformLegsPositionQty(
+                              positionItems,
+                              g.legs,
+                            )}
+                            rowAmendOf={(legs) =>
+                              platformRowAmend(positionItems, legs)
+                            }
+                            tick={tickOf(
+                              (g.legs[0] as ConditionalOrderView).exchange,
+                              (g.legs[0] as ConditionalOrderView).symbol,
+                            )}
+                          />
+                        ))
+                      : platformBy[sub].map((o) => (
+                          <PlatformCondRow
+                            key={`pf-${o.id}`}
+                            item={o}
+                            tick={tickOf(o.exchange, o.symbol)}
+                            layout={sub === 'plan' ? 'plan' : 'trail'}
+                          />
+                        ))}
+                    {sub === 'tpsl' &&
+                      tpslOrders.map((row) => (
+                        <ExchangeTpslRow
+                          key={row.key}
+                          position={row.position}
+                          exchange={row.exchange}
+                          legs={row.legs}
+                          tick={tickOf(row.exchange, row.position.ref.symbol)}
                         />
                       ))}
-                  {sub === 'tpsl' &&
-                    tpslOrders.map((row) => (
-                      <ExchangeTpslRow
-                        key={row.key}
-                        position={row.position}
-                        exchange={row.exchange}
-                        legs={row.legs}
-                        tick={tickOf(row.exchange, row.position.ref.symbol)}
-                      />
-                    ))}
-                </>
-              )}
-            </TriggerTableShell>
-            <LoadMore
-              hasMore={planOrders.hasMore}
-              loading={planOrders.isLoadingMore}
-              onLoad={planOrders.loadMore}
-            />
-          </>
-        ) : tab === 'positions' ? (
-          <>
-            <ErrorBars errors={positions.errors} />
-            {/* Header and rows share one min-w container and move together when
+                  </>
+                )}
+              </TriggerTableShell>
+              <LoadMore
+                hasMore={planOrders.hasMore}
+                loading={planOrders.isLoadingMore}
+                onLoad={planOrders.loadMore}
+              />
+            </>
+          ) : tab === 'positions' ? (
+            <>
+              <ErrorBars errors={positions.errors} />
+              {/* Header and rows share one min-w container and move together when
               scrolling horizontally (like the open orders table).
               min-w only applies at md and up: small screens render cards and
               shouldn't get a scrollbar from the table width (and hence no
               arrows — ScrollXHints shows them based on actual overflow). */}
-            <ScrollXHints
-              actionWidth={POSITION_ACTION_W}
-              empty={positions.isPending || positions.rows.length === 0}
-            >
-              <div className={POSITION_MIN_W}>
-                <div
-                  data-scroll-header
-                  className={cn(
-                    'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
-                    POSITION_OUTER_COLS,
-                  )}
-                >
+              <ScrollXHints
+                actionWidth={POSITION_ACTION_W}
+                empty={positions.isPending || positions.rows.length === 0}
+              >
+                <div className={POSITION_MIN_W}>
                   <div
+                    data-scroll-header
                     className={cn(
-                      'grid items-center gap-2',
-                      POSITION_CONTENT_COLS,
+                      'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
+                      POSITION_OUTER_COLS,
                     )}
                   >
-                    <span>{t('misc-instrument')}</span>
-                    <span>{t('positions-position-size')}</span>
-                    {/* Each half of the merged header has its own
+                    <div
+                      className={cn(
+                        'grid items-center gap-2',
+                        POSITION_CONTENT_COLS,
+                      )}
+                    >
+                      <span>{t('misc-instrument')}</span>
+                      <span>{t('positions-position-size')}</span>
+                      {/* Each half of the merged header has its own
                         explanation: the two lines of this cell are two
                         different prices, and one sentence can't explain two
                         numbers. The vertical bar stays outside both triggers
                         — it's a separator belonging to neither side */}
-                    <span>
-                      <LabelHint text={ENTRY_PRICE_HINT}>
-                        {t('perp-avg-entry-price')}
-                      </LabelHint>
-                      {' | '}
-                      <LabelHint text={MARK_PRICE_HINT}>
-                        {t('perp-mark-price-merged-header')}
-                      </LabelHint>
-                    </span>
-                    <span>
-                      <LabelHint text={LIQ_PRICE_HINT}>
-                        {t('perp-estimated-liquidation-price')}
-                      </LabelHint>
-                    </span>
-                    <span>
-                      <LabelHint text={MARGIN_HINT}>
-                        {t('perp-margin')}
-                      </LabelHint>
-                    </span>
-                    <span>{t('perp-unrealized-pnl-roe')}</span>
-                    <span>{t('positions-realized-pnl')}</span>
-                  </div>
-                  <ActionHeader
-                    sticky={!positions.isPending && positions.rows.length > 0}
-                  />
-                </div>
-                {positions.isPending ? (
-                  <Empty text={t('shell-loading')} />
-                ) : positions.rows.length === 0 ? (
-                  <Empty
-                    text={emptyText(
-                      t('perp-no-open-perp-positions'),
-                      positions.errors,
-                    )}
-                  />
-                ) : (
-                  positions.rows.map(({ exchange, item: p }) => (
-                    <PositionRow
-                      key={positionRowKey(exchange, p)}
-                      position={p}
-                      exchange={exchange}
-                      simulated={p.simulated}
-                      tick={tickOf(exchange, p.ref.symbol)}
-                      onClose={() => setClosing({ exchange, item: p })}
-                      onReverse={({ onSuccess }) =>
-                        reverse.mutate(reverseRequestOf(p, exchange), {
-                          onSuccess,
-                        })
-                      }
-                      reversing={
-                        reverse.isPending &&
-                        reverse.variables?.exchange === exchange &&
-                        reverse.variables?.symbol === p.ref.symbol
-                      }
-                      stale={positions.stale}
-                      onGoConditional={() => {
-                        setTab('orders');
-                        setSub('tpsl');
-                      }}
+                      <span>
+                        <LabelHint text={ENTRY_PRICE_HINT}>
+                          {t('perp-avg-entry-price')}
+                        </LabelHint>
+                        {' | '}
+                        <LabelHint text={MARK_PRICE_HINT}>
+                          {t('perp-mark-price-merged-header')}
+                        </LabelHint>
+                      </span>
+                      <span>
+                        <LabelHint text={LIQ_PRICE_HINT}>
+                          {t('perp-estimated-liquidation-price')}
+                        </LabelHint>
+                      </span>
+                      <span>
+                        <LabelHint text={MARGIN_HINT}>
+                          {t('perp-margin')}
+                        </LabelHint>
+                      </span>
+                      <span>{t('perp-unrealized-pnl-roe')}</span>
+                      <span>{t('positions-realized-pnl')}</span>
+                    </div>
+                    <ActionHeader
+                      sticky={!positions.isPending && positions.rows.length > 0}
                     />
-                  ))
+                  </div>
+                  {positions.isPending ? (
+                    <Empty text={t('shell-loading')} />
+                  ) : positions.rows.length === 0 ? (
+                    <Empty
+                      text={emptyText(
+                        t('perp-no-open-perp-positions'),
+                        positions.errors,
+                      )}
+                    />
+                  ) : (
+                    positions.rows.map(({ exchange, item: p }) => (
+                      <PositionRow
+                        key={positionRowKey(exchange, p)}
+                        position={p}
+                        exchange={exchange}
+                        simulated={p.simulated}
+                        tick={tickOf(exchange, p.ref.symbol)}
+                        onClose={() => setClosing({ exchange, item: p })}
+                        onReverse={({ onSuccess }) =>
+                          reverse.mutate(reverseRequestOf(p, exchange), {
+                            onSuccess,
+                          })
+                        }
+                        reversing={
+                          reverse.isPending &&
+                          reverse.variables?.exchange === exchange &&
+                          reverse.variables?.symbol === p.ref.symbol
+                        }
+                        stale={positions.stale}
+                        onGoConditional={() => {
+                          setTab('orders');
+                          setSub('tpsl');
+                        }}
+                      />
+                    ))
+                  )}
+                </div>
+              </ScrollXHints>
+            </>
+          ) : tab === 'orderHistory' ? (
+            <>
+              <ErrorBars errors={orderHistory.errors} />
+              <PageSizeBar
+                left={<OrderHistoryScopeNote />}
+                pageSize={orderHistory.rows.length > 0}
+              />
+              <div
+                className={cn(
+                  'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
+                  ORDER_COLS,
                 )}
+              >
+                <span>{t('misc-instrument')}</span>
+                <span className='text-right'>{t('order-side')}</span>
+                <span className='text-right'>{t('positions-type')}</span>
+                <span className='text-right'>{t('order-order-price')}</span>
+                <span className='text-right'>{t('order-quantity')}</span>
+                <span className='text-right'>{t('perp-filled-done')}</span>
+                <span className='text-right'>{t('order-filled-at')}</span>
+                <span className='text-right'>{t('order-status')}</span>
               </div>
-            </ScrollXHints>
-          </>
-        ) : tab === 'orderHistory' ? (
-          <>
-            <ErrorBars errors={orderHistory.errors} />
-            <PageSizeBar
-              left={<OrderHistoryScopeNote />}
-              pageSize={orderHistory.rows.length > 0}
-            />
-            <div
-              className={cn(
-                'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
-                ORDER_COLS,
-              )}
-            >
-              <span>{t('misc-instrument')}</span>
-              <span className='text-right'>{t('order-side')}</span>
-              <span className='text-right'>{t('positions-type')}</span>
-              <span className='text-right'>{t('order-order-price')}</span>
-              <span className='text-right'>{t('order-quantity')}</span>
-              <span className='text-right'>{t('perp-filled-done')}</span>
-              <span className='text-right'>{t('order-filled-at')}</span>
-              <span className='text-right'>{t('order-status')}</span>
-            </div>
-            {orderHistory.isPending ? (
-              <Empty text={t('shell-loading')} />
-            ) : orderHistory.rows.length === 0 ? (
-              <Empty
-                text={emptyText(
-                  t('positions-no-order-history'),
-                  orderHistory.errors,
-                )}
-              />
-            ) : (
-              orderHistory.rows.map(({ exchange, item: o }) => (
-                /* No onAmend = history row: the last column shows the final
+              {orderHistory.isPending ? (
+                <Empty text={t('shell-loading')} />
+              ) : orderHistory.rows.length === 0 ? (
+                <Empty
+                  text={emptyText(
+                    t('positions-no-order-history'),
+                    orderHistory.errors,
+                  )}
+                />
+              ) : (
+                orderHistory.rows.map(({ exchange, item: o }) => (
+                  /* No onAmend = history row: the last column shows the final
                    state rather than cancel/amend buttons */
-                <OrderRow
-                  key={o.localOrderId}
-                  order={o}
-                  exchange={exchange}
-                  simulated={o.simulated}
-                  tick={tickOf(exchange, o.ref.symbol)}
-                />
-              ))
-            )}
-            <LoadMore
-              hasMore={orderHistory.hasMore}
-              loading={orderHistory.isLoadingMore}
-              onLoad={orderHistory.loadMore}
-            />
-          </>
-        ) : (
-          <>
-            <ErrorBars errors={fillHistory.errors} />
-            <PageSizeBar
-              left={
-                <FillAttributionToggle
-                  value={fillAttribution}
-                  onChange={setFillAttribution}
-                />
-              }
-              pageSize={fillHistory.rows.length > 0}
-            />
-            <div
-              className={cn(
-                'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
-                FILL_COLS,
+                  <OrderRow
+                    key={o.localOrderId}
+                    order={o}
+                    exchange={exchange}
+                    simulated={o.simulated}
+                    tick={tickOf(exchange, o.ref.symbol)}
+                  />
+                ))
               )}
-            >
-              <span>{t('misc-instrument')}</span>
-              <span className='text-right'>{t('order-side')}</span>
-              <span className='text-right'>{t('order-fill-price')}</span>
-              <span className='text-right'>{t('order-quantity')}</span>
-              <span className='text-right'>{t('order-fee')}</span>
-              <span className='text-right'>{t('perp-time')}</span>
-            </div>
-            {fillHistory.isPending ? (
-              <Empty text={t('shell-loading')} />
-            ) : fillHistory.rows.length === 0 ? (
-              <Empty
-                text={emptyText(
-                  t('positions-no-trade-history'),
-                  fillHistory.errors,
-                )}
+              <LoadMore
+                hasMore={orderHistory.hasMore}
+                loading={orderHistory.isLoadingMore}
+                onLoad={orderHistory.loadMore}
               />
-            ) : (
-              fillHistory.rows.map(({ exchange, item: f }) => (
-                <FillRow
-                  key={`${exchange}-${f.fillId}`}
-                  fill={f}
-                  exchange={exchange}
-                  simulated={f.simulated}
-                  tick={tickOf(exchange, f.ref.symbol)}
+            </>
+          ) : (
+            <>
+              <ErrorBars errors={fillHistory.errors} />
+              <PageSizeBar
+                left={
+                  <FillAttributionToggle
+                    value={fillAttribution}
+                    onChange={setFillAttribution}
+                  />
+                }
+                pageSize={fillHistory.rows.length > 0}
+              />
+              <div
+                className={cn(
+                  'hidden gap-2 border-input border-b px-3 py-2 text-[11px] text-faint md:grid',
+                  FILL_COLS,
+                )}
+              >
+                <span>{t('misc-instrument')}</span>
+                <span className='text-right'>{t('order-side')}</span>
+                <span className='text-right'>{t('order-fill-price')}</span>
+                <span className='text-right'>{t('order-quantity')}</span>
+                <span className='text-right'>{t('order-fee')}</span>
+                <span className='text-right'>{t('perp-time')}</span>
+              </div>
+              {fillHistory.isPending ? (
+                <Empty text={t('shell-loading')} />
+              ) : fillHistory.rows.length === 0 ? (
+                <Empty
+                  text={emptyText(
+                    t('positions-no-trade-history'),
+                    fillHistory.errors,
+                  )}
                 />
-              ))
-            )}
-            <LoadMore
-              hasMore={fillHistory.hasMore}
-              loading={fillHistory.isLoadingMore}
-              onLoad={fillHistory.loadMore}
-            />
-          </>
-        )}
+              ) : (
+                fillHistory.rows.map(({ exchange, item: f }) => (
+                  <FillRow
+                    key={`${exchange}-${f.fillId}`}
+                    fill={f}
+                    exchange={exchange}
+                    simulated={f.simulated}
+                    tick={tickOf(exchange, f.ref.symbol)}
+                  />
+                ))
+              )}
+              <LoadMore
+                hasMore={fillHistory.hasMore}
+                loading={fillHistory.isLoadingMore}
+                onLoad={fillHistory.loadMore}
+              />
+            </>
+          )}
+        </div>
 
         {closing ? (
           <ClosePerpPositionDialog

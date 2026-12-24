@@ -16,6 +16,7 @@ interface PositionLike {
 export declare function settlePositionLines(ui: PositionLineUiMap, positions: readonly PositionLike[], now: number): PositionLineUiMap;
 export declare function positionOfEntryKey(key: string): string | undefined;
 export declare const REVERSE_BUTTON = "reverse";
+export declare const BREAK_EVEN_BUTTON = "break-even";
 export declare function decorateEntryLines(lines: readonly OrderLineDraw[], opts: {
     ui: PositionLineUiMap;
     hovered: string | undefined;

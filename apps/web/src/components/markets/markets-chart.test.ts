@@ -7,6 +7,7 @@ import {
   parseMarketsPopout,
   parseMarketsSymbol,
   perpsTradeUrl,
+  showsWhatItTrades,
   venueSymbolFor,
 } from './markets-chart';
 import { venueBase, venuePerps } from './venue-picker';
@@ -17,7 +18,7 @@ import { venueBase, venuePerps } from './venue-picker';
  */
 
 describe('markets windows ⇄ the perps page', () => {
-  test('a window symbol splits into exchange and contract; unknown venues and demo providers are not ours', () => {
+  test('a window symbol splits into exchange and contract; a demo feed is the same venue; unknown venues are not ours', () => {
     expect(parseMarketsSymbol('okx:BTC-USDT-PERP')).toEqual({
       exchange: 'okx',
       symbol: 'BTC-USDT-PERP',
@@ -26,15 +27,18 @@ describe('markets windows ⇄ the perps page', () => {
       exchange: 'bitget',
       symbol: 'ETH-USDT-PERP',
     });
-    // Live prices only: a demo provider name isn't a window of this page
     // A window in ETH / RTH sits on the venue's session twin (#1950):
     // same exchange, same contract
     expect(parseMarketsSymbol('okx_sess:AAPL-USDT-PERP')).toEqual({
       exchange: 'okx',
       symbol: 'AAPL-USDT-PERP',
     });
-    expect(parseMarketsSymbol('okx_demo_sess:BTC-USDT-PERP')).toBeNull();
-    expect(parseMarketsSymbol('okx_demo:BTC-USDT-PERP')).toBeNull();
+    // A demo account's windows (window-env.ts)
+    for (const s of ['okx_demo:BTC-USDT-PERP', 'okx_demo_sess:BTC-USDT-PERP'])
+      expect(parseMarketsSymbol(s)).toEqual({
+        exchange: 'okx',
+        symbol: 'BTC-USDT-PERP',
+      });
     expect(parseMarketsSymbol('deribit:BTC-PERPETUAL')).toBeNull();
     expect(parseMarketsSymbol('BTC-USDT-PERP')).toBeNull();
     expect(parseMarketsSymbol(undefined)).toBeNull();
@@ -53,6 +57,34 @@ describe('markets windows ⇄ the perps page', () => {
       exchange: 'md_etf',
       symbol: 'SPY',
     });
+  });
+
+  // A price picked off one contract's axis must not go out on another
+  test('a window trades only the contract whose candles are up, on its account’s feed', () => {
+    const btc = 'okx:BTC-USDT-PERP';
+    expect(showsWhatItTrades(btc, btc, false)).toBe(true);
+    // Named after the next contract, its candles still loading
+    expect(showsWhatItTrades('okx:ETH-USDT-PERP', btc, false)).toBe(false);
+    expect(showsWhatItTrades('bitget:BTC-USDT-PERP', btc, false)).toBe(false);
+    // Nothing shown yet (a new window)
+    expect(showsWhatItTrades(btc, undefined, false)).toBe(false);
+    // The live feed's prices for a demo account, either way round
+    expect(showsWhatItTrades(btc, btc, true)).toBe(false);
+    const demo = 'okx_demo:BTC-USDT-PERP';
+    expect(showsWhatItTrades(demo, demo, true)).toBe(true);
+    expect(showsWhatItTrades(demo, demo, false)).toBe(false);
+    expect(showsWhatItTrades(demo, btc, true)).toBe(false);
+    // NONE → ETH / RTH is the same contract: a draft survives it
+    expect(
+      showsWhatItTrades('okx_sess:AAPL-USDT-PERP', 'okx:AAPL-USDT-PERP', false),
+    ).toBe(true);
+    expect(
+      showsWhatItTrades(
+        'okx_demo_sess:AAPL-USDT-PERP',
+        'okx_demo:AAPL-USDT-PERP',
+        true,
+      ),
+    ).toBe(true);
   });
 
   // The jump is only as good as the perps page's reading of it: a param it

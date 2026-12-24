@@ -107,8 +107,10 @@ const connections = new Set<Conn>();
  *   against anonymous clients grabbing slots on connect and filling
  *   WS_MAX_CONNECTIONS so everyone gets 503; unauthenticated connections live
  *   at most AUTH_TIMEOUT_MS, so this bucket is inherently short-lived.
- * - `connectionsByUser` counts **authenticated** connections; that's the
- *   real quota basis for "how many tabs one user can open".
+ * - `connectionsByUser` holds **authenticated** connections; that's the
+ *   real quota basis for "how many tabs one user can open". The connections
+ *   themselves rather than a number, so that telling a user's windows how
+ *   many there are doesn't walk everyone else's.
  *
  * Why not purely per IP: everyone behind the same NAT / office egress (beta
  * testers, company networks, mobile CGNAT) shares one IP, and a per-IP cap
@@ -117,7 +119,7 @@ const connections = new Set<Conn>();
  * identity.
  */
 const connectionsByIp = new Map<string, number>();
-const connectionsByUser = new Map<string, number>();
+const connectionsByUser = new Map<string, Set<Conn>>();
 
 function acquire(bucket: Map<string, number>, key: string): void {
   bucket.set(key, (bucket.get(key) ?? 0) + 1);
@@ -127,6 +129,24 @@ function release(bucket: Map<string, number>, key: string): void {
   const left = (bucket.get(key) ?? 1) - 1;
   if (left > 0) bucket.set(key, left);
   else bucket.delete(key);
+}
+
+/**
+ * Tells each of a user's connections how many there are, on every change
+ * (#2497): the web shows "5 / 8" — every window, browser and device counts,
+ * which no window can see for itself. Older web versions ignore the op.
+ * A new connection gets it before its `auth` ok: clients must take the two
+ * in either order
+ */
+function announceConnections(userId: string): void {
+  const mine = connectionsByUser.get(userId);
+  if (!mine) return;
+  const frame = JSON.stringify({
+    op: 'connections',
+    count: mine.size,
+    max: env.WS_MAX_CONNECTIONS_PER_USER,
+  });
+  for (const c of mine) c.ws.send(frame);
 }
 
 // The same list as the REST CORS allowlist, native app shells included
@@ -538,16 +558,22 @@ export function createWsHandlers(c: Context): WSEvents<ServerWebSocket> {
    */
   const handoffToUser = (userId: string): boolean => {
     if (!conn) return false;
-    if (
-      (connectionsByUser.get(userId) ?? 0) >= env.WS_MAX_CONNECTIONS_PER_USER
-    ) {
-      return false;
-    }
+    const mine = connectionsByUser.get(userId) ?? new Set();
+    if (mine.size >= env.WS_MAX_CONNECTIONS_PER_USER) return false;
     release(connectionsByIp, conn.ip);
-    acquire(connectionsByUser, userId);
+    connectionsByUser.set(userId, mine.add(conn));
     conn.quota = 'user';
     conn.userId = userId;
+    announceConnections(userId);
     return true;
+  };
+
+  /** Too many windows: says so, with the cap, for the web to explain */
+  const refuseOverCap = (ws: WSContext<ServerWebSocket>) => {
+    const error = 'connection limit reached';
+    const max = env.WS_MAX_CONNECTIONS_PER_USER;
+    ws.send(JSON.stringify({ op: 'error', error, max }));
+    ws.close(1008, error);
   };
 
   return {
@@ -569,9 +595,7 @@ export function createWsHandlers(c: Context): WSEvents<ServerWebSocket> {
           ? devAuthDid
           : null;
       if (implicitUser) {
-        if (!handoffToUser(implicitUser)) {
-          ws.close(1008, 'connection limit reached');
-        }
+        if (!handoffToUser(implicitUser)) refuseOverCap(ws);
         return;
       }
       authTimer = setTimeout(
@@ -618,9 +642,7 @@ export function createWsHandlers(c: Context): WSEvents<ServerWebSocket> {
         // Identity known → hand off from the IP bucket to the user bucket.
         // Only exceeding the user quota means "this person opened too many",
         // unrelated to other users behind the same egress
-        if (!handoffToUser(userId)) {
-          return fail(ws, 'connection limit reached', true);
-        }
+        if (!handoffToUser(userId)) return refuseOverCap(ws);
         if (authTimer) clearTimeout(authTimer);
         ws.send(JSON.stringify({ op: 'auth', ok: true }));
         return;
@@ -703,7 +725,10 @@ export function createWsHandlers(c: Context): WSEvents<ServerWebSocket> {
         // Go by quota rather than userId: on a disconnect mid-auth, userId
         // may be written while the handoff hasn't happened
         if (conn.quota === 'user' && conn.userId) {
-          release(connectionsByUser, conn.userId);
+          const mine = connectionsByUser.get(conn.userId);
+          mine?.delete(conn);
+          if (mine?.size === 0) connectionsByUser.delete(conn.userId);
+          announceConnections(conn.userId);
         } else {
           release(connectionsByIp, conn.ip);
         }

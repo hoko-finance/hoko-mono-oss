@@ -215,8 +215,8 @@ export const perp = {
     en: 'Stop loss & size for chart orders',
   },
   'perp-trade-settings-draft-risk-desc': {
-    zh: '开关只管图上还没确认的挂单线；已提交的订单与已有持仓不受影响。市价下单浮窗处于「亏损额」单位时由它接管：图上挂单按浮窗的亏损额定数量，并按止损百分比与盈亏比带止损、止盈。止损金额、止损百分比与盈亏比另被下单表单与市价下单浮窗的「亏损额」数量单位使用。按设定估算，不含滑点；手续费是否计入看下面的「止损亏损额含手续费」。',
-    en: 'The switch only affects draft order lines on the chart before you confirm them — not submitted orders or open positions. When the market order bar is on the Loss unit, it takes over: chart orders are sized from its loss and carry a stop at Stop % and a take profit at the reward:risk. Loss amount, Stop % and reward:risk are also what the order form and the market order bar use for the Loss size unit. Estimates exclude slippage; whether fees count is the “Loss includes fees” switch below.',
+    zh: '开关只管图上还没确认的挂单线；已提交的订单与已有持仓不受影响。市价下单浮窗处于「亏损额」单位时由它接管：图上挂单按浮窗的亏损额定数量，并按止损距离与盈亏比带止损、止盈。止损金额、止损距离与盈亏比另被下单表单与市价下单浮窗的「亏损额」数量单位使用。按设定估算，不含滑点；手续费是否计入看下面的「止损亏损额含手续费」。',
+    en: 'The switch only affects draft order lines on the chart before you confirm them — not submitted orders or open positions. When the market order bar is on the Loss unit, it takes over: chart orders are sized from its loss and carry a stop at the stop distance and a take profit at the reward:risk. Loss amount, stop distance and reward:risk are also what the order form and the market order bar use for the Loss size unit. Estimates exclude slippage; whether fees count is the “Loss includes fees” switch below.',
   },
   'perp-trade-settings-draft-risk-enabled': {
     zh: '自动带出止损与仓位',
@@ -239,12 +239,65 @@ export const perp = {
     en: 'Stop loss by',
   },
   'perp-trade-settings-draft-risk-mode-hint': {
-    zh: '止损金额：固定亏损额，决定仓位大小。止损百分比：止损落在亏掉这一比例保证金处，仓位沿用市价下单浮窗里的数量',
-    en: 'Loss amount: a fixed loss that decides the order size. Stop %: the stop sits where that share of the margin is lost; the size stays the market order bar’s quantity',
+    zh: '止损金额：固定亏损额，决定仓位大小。止损距离：止损落在下面设置的距离（保证金百分比或 ATR）处，仓位沿用市价下单浮窗里的数量',
+    en: 'Loss amount: a fixed loss that decides the order size. Stop distance: the stop sits at the distance set below (a share of the margin, or ATR); the size stays the market order bar’s quantity',
   },
   'perp-trade-settings-draft-risk-mode-amount': {
     zh: '止损金额',
     en: 'Loss amount',
+  },
+  // The second mode since #2514: the distance is the stop percent or ATR
+  'perp-trade-settings-draft-risk-mode-stop-distance': {
+    zh: '止损距离',
+    en: 'Stop distance',
+  },
+  'perp-trade-settings-draft-risk-stop-basis-hint': {
+    zh: '止损离开仓价多远。保证金百分比：亏掉保证金的这一比例处，杠杆越高离得越近。ATR：倍数 × ATR，按这个合约近期的波动幅度定，与杠杆无关；按亏损额定仓位时，波动越大仓位越小。图上挂单线按「止损距离」方式、下单表单与市价下单浮窗按「亏损额」下单、仓位工具一键放置时都用它',
+    en: 'How far the stop sits from the entry. Margin %: where that share of the margin is lost, so higher leverage puts it closer. ATR: multiple × ATR, set by how much this contract has been moving and unaffected by leverage; sizing by loss then gives a smaller size when it moves more. Used by chart draft lines in Stop distance mode, by the order form and market order bar when sizing by Loss, and by the position tool’s one-click placement',
+  },
+  'perp-trade-settings-draft-risk-stop-basis-margin': {
+    zh: '保证金百分比',
+    en: 'Margin %',
+  },
+  'perp-trade-settings-draft-risk-stop-basis-atr': { zh: 'ATR', en: 'ATR' },
+  'perp-trade-settings-draft-risk-atr-mult': {
+    zh: 'ATR 倍数',
+    en: 'ATR multiple',
+  },
+  'perp-trade-settings-draft-risk-atr-mult-hint-v0': {
+    zh: '止损距离 = 倍数 × ATR。默认 {v0}',
+    en: 'Stop distance = multiple × ATR. Default {v0}',
+  },
+  'perp-trade-settings-draft-risk-atr-mult-invalid-v0-v1-v2': {
+    zh: '请填 {v0}–{v1} 之间、最多 {v2} 位小数的数',
+    en: 'Enter {v0}–{v1}, up to {v2} decimal',
+  },
+  'perp-trade-settings-draft-risk-atr-length': {
+    zh: 'ATR 长度',
+    en: 'ATR length',
+  },
+  'perp-trade-settings-draft-risk-atr-length-hint-v0': {
+    zh: '用最近多少根 K 线平均波动幅度（RMA，与图表 ATR 指标同一算法），只算已收盘的。默认 {v0}',
+    en: 'How many candles the range is averaged over (RMA, the same math as the chart’s ATR), closed candles only. Default {v0}',
+  },
+  'perp-trade-settings-draft-risk-atr-length-invalid-v0-v1': {
+    zh: '请填 {v0}–{v1} 之间的整数',
+    en: 'Enter a whole number from {v0} to {v1}',
+  },
+  'perp-trade-settings-draft-risk-atr-length-unit': { zh: '根', en: 'bars' },
+  'perp-trade-settings-draft-risk-atr-interval': {
+    zh: 'ATR 周期',
+    en: 'ATR interval',
+  },
+  'perp-trade-settings-draft-risk-atr-interval-hint-v0': {
+    zh: '按哪个周期的 K 线算 ATR。固定用这里选的，不跟图表周期走：切换图表周期不会改变下一单的止损与仓位。默认 {v0}',
+    en: 'Which candles the ATR is taken on. Fixed here, not the chart’s interval: switching the chart never changes the next order’s stop or size. Default {v0}',
+  },
+  // {v0} the contract, {v1} the price move, {v2} the share of the margin at
+  // {v3} leverage
+  'perp-trade-settings-draft-risk-atr-now-v0-v1-v2-v3': {
+    zh: '{v0} 现在 ≈ 价格反向 {v1}，{v3} 下约亏掉保证金的 {v2}',
+    en: '{v0} now ≈ a {v1} price move against you, about {v2} of the margin at {v3}',
   },
   // Was 成本百分比 / Cost % (#1972): it collided with the 成本 (Cost) size unit
   'perp-trade-settings-draft-risk-mode-stop-pct': {
@@ -326,8 +379,8 @@ export const perp = {
     en: 'Equity {v0}',
   },
   'perp-trade-settings-draft-risk-stop-pct-hint-v0-v1': {
-    zh: '止损落在亏掉保证金这一比例处（收益率 −X%），即价格反向移动「比例 ÷ 杠杆」；最高 {v1}，不越过逐仓强平价。图上挂单线按「止损百分比」方式、下单表单与市价下单浮窗按「亏损额」下单时都用它。默认 {v0}',
-    en: 'The stop sits where this share of the margin is lost (ROE −X%) — a price move of percent ÷ leverage. At most {v1}, so it stays inside the isolated liquidation price. Used by chart draft lines in Stop % mode, and by the order form and market order bar when sizing by Loss. Default {v0}',
+    zh: '止损落在亏掉保证金这一比例处（收益率 −X%），即价格反向移动「比例 ÷ 杠杆」；最高 {v1}，不越过逐仓强平价。默认 {v0}',
+    en: 'The stop sits where this share of the margin is lost (ROE −X%) — a price move of percent ÷ leverage. At most {v1}, so it stays inside the isolated liquidation price. Default {v0}',
   },
   'perp-trade-settings-draft-risk-stop-pct-invalid-v0-v1': {
     zh: '请填 {v0}–{v1} 之间的整数',
@@ -617,6 +670,98 @@ export const perp = {
   'perp-chart-menu-reverse': { zh: '反手', en: 'Reverse' },
   'perp-chart-menu-add-tp': { zh: '设止盈', en: 'Add TP' },
   'perp-chart-menu-add-sl': { zh: '设止损', en: 'Add SL' },
+  // "保本止损" (Break-even stop, #2527): the menu item, why it's greyed, and
+  // its confirm dialog
+  'perp-chart-menu-stop-break-even': { zh: '保本止损', en: 'Break-even stop' },
+  'perp-chart-menu-blocked': { zh: '{v0}：{v1}', en: '{v0}: {v1}' },
+  'perp-chart-break-even-stop-button': { zh: '保本止损', en: 'BE stop' },
+  'perp-chart-break-even-stop-button-title': {
+    zh: '保本止损：把止损设到 {v0}，仓位保留',
+    en: 'Break-even stop: set the stop to {v0}, keep the position',
+  },
+  'perp-chart-break-even-stop-not-past': {
+    zh: '现价还没越过保本价，设了会立即触发',
+    en: 'Price hasn’t passed break-even yet, so the stop would fire at once',
+  },
+  'perp-chart-break-even-stop-no-price': {
+    zh: '暂时读不到最新的仓位或价格',
+    en: 'The latest position or price can’t be read right now',
+  },
+  'perp-chart-break-even-stop-already': {
+    zh: '止损已在保本价或更有利',
+    en: 'The stop is already at break-even or better',
+  },
+  'perp-chart-break-even-stop-unread': {
+    zh: '暂时读不到这条止损的明细，请稍后再试',
+    en: 'This stop’s details can’t be read right now. Try again shortly',
+  },
+  'perp-chart-break-even-stop-liquidation': {
+    zh: '价格会先到强平价，止损来不及触发',
+    en: 'Price would reach liquidation first, so the stop would never fire',
+  },
+  'perp-chart-break-even-stop-staged': {
+    zh: '已有分批止损，请从止损线逐条修改',
+    en: 'This position has staged stops; edit them from their lines',
+  },
+  'perp-chart-break-even-stop-trailing': {
+    zh: '已有移动止损，请从止损线修改',
+    en: 'This position has a trailing stop; edit it from its line',
+  },
+  'perp-chart-break-even-stop-paused': {
+    zh: '已有的止损已暂停，请先处理那一条',
+    en: 'The existing stop is paused; deal with that one first',
+  },
+  'perp-chart-break-even-stop-backstop': {
+    zh: '保本兜底已启动，剩余仓位已有保本保护',
+    en: 'The breakeven backstop is active and already protects the rest of the position',
+  },
+  'perp-chart-break-even-stop-busy': {
+    zh: '这个仓位的止盈止损正在处理中',
+    en: 'A TP / SL change on this position is still in progress',
+  },
+  'perp-chart-break-even-stop-not-taken': {
+    zh: '没有提交：另一处止盈止损修改还在处理中，请稍后再试',
+    en: 'Nothing was sent: another TP / SL change is still in progress. Try again shortly',
+  },
+  'perp-chart-break-even-stop-partial': {
+    zh: '这条止损没盖满仓位：已填好保本价，请确认数量',
+    en: 'This stop doesn’t cover the whole position: the break-even price is filled in, check the size',
+  },
+  'perp-chart-break-even-stop-title': {
+    zh: '把止损设到保本价？',
+    en: 'Set the stop to break-even?',
+  },
+  'perp-chart-break-even-stop-intro': {
+    zh: '按交易所给的保本价（含开平手续费）设止损，现在不平仓。',
+    en: 'Sets the stop at the exchange’s break-even price, opening and closing fees included. Nothing is closed now.',
+  },
+  'perp-chart-break-even-stop-new': { zh: '新增 {v0}', en: 'New at {v0}' },
+  'perp-chart-break-even-stop-distance': {
+    zh: '{v0}（距止损 {v1}%）',
+    en: '{v0} ({v1}% from stop)',
+  },
+  'perp-chart-break-even-stop-fill': { zh: '触发后', en: 'On trigger' },
+  'perp-chart-break-even-stop-fill-market': {
+    zh: '市价平仓',
+    en: 'Market close',
+  },
+  'perp-chart-break-even-stop-fill-limit': {
+    zh: '限价 {v0} 平仓',
+    en: 'Limit close at {v0}',
+  },
+  'perp-chart-break-even-stop-hint-market': {
+    zh: '{v0}到 {v1} 时按市价平仓，成交价可能差于保本价，不保证完全不亏。',
+    en: 'Closes at market once price reaches {v1} ({v0}). The fill can be worse than break-even, so a small loss is still possible.',
+  },
+  'perp-chart-break-even-stop-hint-limit': {
+    zh: '{v0}到 {v1} 时挂限价 {v2} 平仓，行情走得快时可能不成交。',
+    en: 'Places a limit close at {v2} once price reaches {v1} ({v0}). It may not fill in a fast market.',
+  },
+  'perp-chart-break-even-stop-once': {
+    zh: '只设这一次：之后加仓或收付资金费会改变保本价，止损不会跟着动。',
+    en: 'Set once: adding to the position or funding changes the break-even price later, and the stop doesn’t follow.',
+  },
+  'perp-chart-break-even-stop-confirm': { zh: '确认设置', en: 'Set stop' },
   'perp-chart-menu-split-tp': { zh: '拆分止盈', en: 'Split TP' },
   'perp-chart-menu-edit-tpsl': { zh: '修改', en: 'Edit' },
   'perp-chart-menu-cancel-tpsl': { zh: '撤销', en: 'Cancel' },
@@ -751,6 +896,12 @@ export const perp = {
   'perp-chart-info-no-sl': {
     zh: '未设止损：价格不利时只有强平兜底',
     en: 'No stop loss: only liquidation stops a loss',
+  },
+  // Same row once the breakeven backstop is armed (#1488): there's no stop
+  // of the user's, but not "only liquidation" either
+  'perp-chart-info-no-sl-backstop': {
+    zh: '未设止损：保本兜底已启动，剩余仓位由它保护',
+    en: 'No stop loss of your own: the breakeven backstop is active and protects the rest of the position',
   },
   'perp-chart-info-held': { zh: '持仓时长', en: 'Held for' },
   'perp-chart-info-open-long': { zh: '限价开多', en: 'Limit · open long' },
@@ -1061,6 +1212,20 @@ export const perp = {
     zh: '隐藏收藏工具栏',
     en: 'Hide favorites toolbar',
   },
+  // The list button at the bottom of the drawing toolbar (expanded chart):
+  // floats the page's orders / positions list over the chart
+  'perp-chart-open-activity': {
+    zh: '显示委托与仓位',
+    en: 'Show orders and positions',
+  },
+  'perp-chart-close-activity': {
+    zh: '收起委托与仓位',
+    en: 'Close orders and positions',
+  },
+  'perp-chart-resize-activity': {
+    zh: '拖动调整高度',
+    en: 'Drag to resize',
+  },
   'perp-chart-favorites-bar-empty': {
     zh: '还没有收藏的画线工具：在左侧画线工具的菜单里点 ☆ 收藏',
     en: 'No favorite drawing tools yet: star one in a drawing tool menu on the left',
@@ -1079,6 +1244,10 @@ export const perp = {
     en: 'Indicator lines and labels (pattern names, say) paint over the candles instead of under them. This device only',
   },
   'perp-chart-drawing-template': { zh: '模板', en: 'Template' },
+  'perp-chart-drawing-level-color': {
+    zh: '统一线条颜色',
+    en: 'Uniform line color',
+  },
   // —— The drawing's right-click menu (#1965, after TradingView's) ——
   'perp-chart-drawing-menu-order': { zh: '视觉顺序', en: 'Visual order' },
   'perp-chart-drawing-menu-front': {
@@ -1681,8 +1850,8 @@ export const perp = {
     en: 'Order by loss ({quote})',
   },
   'perp-loss-unit-hint': {
-    zh: '填止损触发时亏多少（不含滑点，手续费按交易设置）；止损按止损百分比、止盈按盈亏比随单挂上',
-    en: 'Enter how much the stop may lose (excluding slippage; fees per Trade settings); a stop at Stop % and a take profit at the reward:risk are attached',
+    zh: '填止损触发时亏多少（不含滑点，手续费按交易设置）；止损按交易设置的止损距离、止盈按盈亏比随单挂上',
+    en: 'Enter how much the stop may lose (excluding slippage; fees per Trade settings); a stop at the Trade settings’ distance and a take profit at the reward:risk are attached',
   },
   'perp-loss-reduce-only': {
     zh: '按亏损额下单只用于开仓；只减仓请换成数量单位',
@@ -1702,14 +1871,43 @@ export const perp = {
     zh: '空单的止盈要价格下跌 {v0}%（止损百分比 {v1} ÷ 杠杆 {v2} × 盈亏比 {v3}），价格到不了；调低止损百分比或盈亏比，或调高杠杆后再开空',
     en: 'A short’s take profit would need the price to fall {v0}% (Stop % {v1} ÷ {v2} leverage × reward:risk {v3}), which it can’t; lower Stop % or the reward:risk, or raise the leverage, to open short',
   },
+  // The stop setting as the loss unit's notes name it (`stopPctText`)
+  'perp-loss-stop-margin-v0': { zh: '止损百分比 {v0}', en: 'Stop % {v0}' },
+  'perp-loss-stop-atr-v0': { zh: '止损 {v0}', en: 'Stop {v0}' },
+  // The ATR stop (#2514)
+  'perp-loss-atr-loading': {
+    zh: '正在读取 K 线计算 ATR，止损距离还没算出来',
+    en: 'Reading candles for the ATR; the stop distance isn’t ready yet',
+  },
+  'perp-loss-atr-failed': {
+    zh: '读不到 K 线，算不出 ATR 止损；稍后会自动重试，也可在交易设置里改用保证金百分比',
+    en: 'Couldn’t read candles, so the ATR stop can’t be worked out; it retries on its own, or switch to Margin % in Trade settings',
+  },
+  'perp-loss-atr-short-v0': {
+    zh: '这个合约的 K 线不够算 {v0}；请在交易设置里换更短的长度或周期，或改用保证金百分比',
+    en: 'This contract doesn’t have enough candles for {v0}; pick a shorter length or interval in Trade settings, or switch to Margin %',
+  },
+  'perp-loss-atr-beyond-liq-v0-v1-v2': {
+    zh: '{v0} 距离 {v1}，在 {v2} 逐仓下越过预估强平价，止损前就会被强平；请降低杠杆，或调小 ATR 倍数 / 周期',
+    en: '{v0} is {v1} away, past the est. liquidation price at {v2} isolated, so the position would be liquidated first; lower the leverage, or use a smaller ATR multiple / interval',
+  },
+  'perp-loss-atr-long-sl-beyond-zero-v0': {
+    zh: '{v0} 的距离超过价格的 100%，多单挂不上止损；请调小 ATR 倍数或周期',
+    en: '{v0} is more than 100% of the price away, so a long can’t carry it; use a smaller ATR multiple or interval',
+  },
+  'perp-loss-atr-short-tp-beyond-zero-v0-v1-v2': {
+    zh: '空单的止盈要价格下跌 {v0}%（{v1} × 盈亏比 {v2}），价格到不了；调小 ATR 倍数 / 周期或盈亏比后再开空',
+    en: 'A short’s take profit would need the price to fall {v0}% ({v1} × reward:risk {v2}), which it can’t; use a smaller ATR multiple / interval or reward:risk to open short',
+  },
+  'perp-loss-row-note': { zh: '注意', en: 'Note' },
   // #1974: every loss-unit order also carries a TP at the reward:risk
   'perp-loss-head-v0-v1-v2': {
-    zh: '按亏损 {v0}、止损百分比 {v1}、盈亏比 {v2}：',
-    en: 'Loss {v0}, Stop % {v1}, reward:risk {v2}:',
+    zh: '按亏损 {v0}、{v1}、盈亏比 {v2}：',
+    en: 'Loss {v0}, {v1}, reward:risk {v2}:',
   },
   'perp-loss-head-pct-v0-v1': {
-    zh: '止损百分比 {v0}、盈亏比 {v1}：',
-    en: 'Stop % {v0}, reward:risk {v1}:',
+    zh: '{v0}、盈亏比 {v1}：',
+    en: '{v0}, reward:risk {v1}:',
   },
   'perp-loss-long-v0-v1-v2-v3': {
     zh: '开多：止损价 ≈ {v0}（价格 {v1}），止盈价 ≈ {v2}（价格 {v3}）',
@@ -1724,18 +1922,18 @@ export const perp = {
   // its accessible name
   'perp-loss-edit': { zh: '修改', en: 'Edit' },
   'perp-loss-edit-stop-pct-reward-risk': {
-    zh: '修改止损百分比与盈亏比',
-    en: 'Change Stop % and reward:risk',
+    zh: '修改止损距离与盈亏比',
+    en: 'Change stop distance and reward:risk',
   },
   'perp-loss-tpsl-failed': {
     zh: '止盈止损没建成，未下单：{v0}',
     en: 'Couldn’t set up the stop and take profit, so nothing was ordered: {v0}',
   },
   // Hovering the size box under the Loss unit (#1974). {v0} the default
-  // loss amount with its currency, {v1} the stop percent
+  // loss amount with its currency, {v1} the stop (`stopPctText`)
   'perp-loss-qty-tip-v0-v1-v2': {
-    zh: '止损触发时亏多少，不含滑点，手续费按交易设置「止损亏损额含手续费」。默认取交易设置的止损金额 {v0}；止损按止损百分比 {v1}、止盈按盈亏比 {v2} 随单挂上，都可在交易设置里修改',
-    en: 'How much you lose when the stop triggers, excluding slippage; fees count if Trade settings’ “Loss includes fees” is on. Defaults to the trade settings’ Loss amount, {v0}; a stop at Stop % {v1} and a take profit at reward:risk {v2} are attached. Change them in Trade settings',
+    zh: '止损触发时亏多少，不含滑点，手续费按交易设置「止损亏损额含手续费」。默认取交易设置的止损金额 {v0}；止损（{v1}）与止盈（盈亏比 {v2}）随单挂上，都可在交易设置里修改',
+    en: 'How much you lose when the stop triggers, excluding slippage; fees count if Trade settings’ “Loss includes fees” is on. Defaults to the trade settings’ Loss amount, {v0}; a stop ({v1}) and a take profit (reward:risk {v2}) are attached. Change them in Trade settings',
   },
   'perp-quick-loss-amount-v0': {
     zh: '亏损 {v0}（止损触发时）',
@@ -1744,8 +1942,8 @@ export const perp = {
   'perp-quick-loss-sl-v0': { zh: '止损 ≈ {v0}', en: 'SL ≈ {v0}' },
   'perp-quick-loss-tp-v0': { zh: '止盈 ≈ {v0}', en: 'TP ≈ {v0}' },
   'perp-quick-loss-note-v0-v1': {
-    zh: '止损百分比 {v0} · 盈亏比 {v1}',
-    en: 'Stop % {v0} · R:R {v1}',
+    zh: '{v0} · 盈亏比 {v1}',
+    en: '{v0} · R:R {v1}',
   },
   // The confirm dialogs' SL / TP rows under the Loss unit (popover, order
   // form, chart orders; lossTpslRows): price and move, the TP with the R:R
@@ -1982,6 +2180,12 @@ export const perp = {
   'perp-new-trigger-price-other-side-market': {
     zh: '新触发价落在了现价的另一侧：交易所会把触发方向反过来（涨破↔跌破），已拒绝。请把触发价改回现价原来那一侧',
     en: 'The new trigger price is on the other side of the market price, so the exchange would reverse the trigger direction (rises to ↔ falls to). Rejected. Move the trigger back to its original side of the market price.',
+  },
+  // The protection set's own copy for the same code: the user gave the
+  // trigger price, no template or lot cost involved
+  'perp-protection-trigger-crossed': {
+    zh: '没有设置成功：现价已越过触发价，挂上去会立刻成交。请调整触发价，或手动平仓',
+    en: 'Not set: price has already crossed the trigger, so it would fill immediately. Adjust the trigger price, or close manually.',
   },
   'perp-tp-sl-levels-derived-from-lots': {
     zh: '按该批次成本价算出的止盈/止损线已被现价越过，挂上去会立刻成交。请改用其他策略，或手动平仓',
@@ -2619,6 +2823,10 @@ export const perp = {
     zh: '确认市价全平该仓位？',
     en: 'Close this whole position at market?',
   },
+  'perp-close-whole-position-break-even': {
+    zh: '确认保本全平该仓位？',
+    en: 'Close this whole position at break-even?',
+  },
   'perp-closes-current-position-against-book-then': {
     zh: '先按盘口平掉当前仓位，再以同等数量开出反方向仓位。两笔都是市价成交，成交价随盘口滑动，敞口方向会就此翻转。',
     en: 'Closes the current position against the book, then opens the same size in the opposite direction. Both legs fill at market, prices slip with the book, and your exposure flips direction.',
@@ -2965,9 +3173,14 @@ export const perp = {
     zh: '还没读到这个合约的杠杆，算不出止损距离：改为两次点击放置',
     en: 'This contract’s leverage isn’t known yet, so the stop distance can’t be worked out — place it with two clicks instead',
   },
+  // {v0} why there's no ATR (perp-loss-atr-*)
+  'perp-chart-position-one-click-atr-v0': {
+    zh: '{v0}。改为两次点击放置',
+    en: '{v0} — place it with two clicks instead',
+  },
   'perp-chart-position-one-click-invalid': {
-    zh: '按交易设置的止损百分比算不出这个仓位的止损 / 止盈：改为两次点击放置',
-    en: 'The trade settings’ stop percent can’t make this position’s stop / target — place it with two clicks instead',
+    zh: '按交易设置的止损距离算不出这个仓位的止损 / 止盈：改为两次点击放置',
+    en: 'The trade settings’ stop distance can’t make this position’s stop / target — place it with two clicks instead',
   },
   'perp-chart-position-order-row-entry': {
     zh: '画线入场价',
@@ -2978,18 +3191,22 @@ export const perp = {
   // The same bar on the Loss unit with a percentage tier picked (#1976):
   // the size is the tier's, the legs are still attached
   'perp-chart-pick-loss-legs-hint': {
-    zh: '市价下单浮窗是「亏损额」单位：数量按浮窗选的百分比档，止损按止损百分比、止盈按盈亏比随单挂上',
-    en: 'The market order bar is on the Loss unit: the size is the percentage picked there, with a stop at Stop % and a take profit at the reward:risk attached',
+    zh: '市价下单浮窗是「亏损额」单位：数量按浮窗选的百分比档，止损按交易设置的止损距离、止盈按盈亏比随单挂上',
+    en: 'The market order bar is on the Loss unit: the size is the percentage picked there, with a stop at the Trade settings’ distance and a take profit at the reward:risk attached',
   },
   // A draft line that can't be drawn with its legs under the Loss unit
   // (#1976): {v0} the reason
+  'perp-chart-draft-atr-v0': {
+    zh: '止损带不出来，这次操作没有生效：{v0}',
+    en: 'The stop can’t be placed, so nothing was changed: {v0}',
+  },
   'perp-chart-draft-loss-plain-v0': {
     zh: '待确认线没带上止损止盈：{v0}',
     en: 'The draft line has no stop or take profit: {v0}',
   },
   'perp-chart-pick-loss-hint': {
-    zh: '市价下单浮窗是「亏损额」单位：数量按亏损额与止损距离算出，止损按止损百分比、止盈按盈亏比随单挂上（不含滑点，手续费按交易设置）',
-    en: 'The market order bar is on the Loss unit: the size is worked out from the loss and the stop distance, with a stop at Stop % and a take profit at the reward:risk attached (slippage excluded; fees per Trade settings)',
+    zh: '市价下单浮窗是「亏损额」单位：数量按亏损额与止损距离算出，止损按交易设置的止损距离、止盈按盈亏比随单挂上（不含滑点，手续费按交易设置）',
+    en: 'The market order bar is on the Loss unit: the size is worked out from the loss and the stop distance, with a stop at the Trade settings’ distance and a take profit at the reward:risk attached (slippage excluded; fees per Trade settings)',
   },
   // Bitget can't attach TP/SL to a plan order: the platform places them once
   // it fills (#1974)
@@ -3021,6 +3238,10 @@ export const perp = {
   // Reduce-only tag on price labels: drawn on the canvas next to the size,
   // the shorter the better
   'perp-chart-ro-tag': { zh: '只减', en: 'RO' },
+  'perp-chart-triggered-tpsl-order-readonly': {
+    zh: '止盈止损已触发，这张平仓单由交易所挂出、还在等成交，Hoko 撤不了也改不了；要改请到交易所处理',
+    en: 'This TP/SL has triggered and the exchange placed this closing order, still waiting to fill. Hoko can’t cancel or amend it — change it on the exchange.',
+  },
   'perp-chart-reduce-only': { zh: '只减仓', en: 'Reduce-only' },
   'perp-chart-pick-amend-title': {
     zh: '改哪一张？',
@@ -3319,6 +3540,11 @@ export const perp = {
     zh: '杠杆调整将同时影响当前仓位和挂单的杠杆',
     en: 'Changing leverage also applies to your open position and resting orders',
   },
+  // {v0} the margin mode (positions-cross / positions-isolated)
+  'perp-leverage-not-set-v0': {
+    zh: '这个合约在交易所还没设置过{v0}杠杆，设好后再下单',
+    en: 'This contract has no leverage set on the exchange yet ({v0}) — set it, then place the order',
+  },
   'perp-long-leverage': { zh: '多仓杠杆', en: 'Long leverage' },
   'perp-short-leverage': { zh: '空仓杠杆', en: 'Short leverage' },
   'perp-reading-leverage-set-exchange': {
@@ -3497,6 +3723,22 @@ export const perp = {
   'perp-cancelled-automatically-if-unfilled-after-v0-min': {
     zh: '，{v0} 分钟未成交自动撤销',
     en: ', cancelled automatically if unfilled after {v0} min',
+  },
+  'perp-chart-pick-ttl-v0-v1': {
+    zh: '{v0} {v1}，到期未成交自动撤销',
+    en: '{v0} {v1}, canceled if still unfilled',
+  },
+  'perp-trade-settings-order-ttl': {
+    zh: '计划订单有效期',
+    en: 'Pending order expiry',
+  },
+  'perp-trade-settings-order-ttl-hint-v0': {
+    zh: '从图表下的限价单、突破 / 跌破单，超过这个时间仍未成交的部分自动撤销；突破 / 跌破（限价）触发后没成交的限价单也算。自下单时刻起算，改价不重新计时，只影响之后下的单。留空 = 不限；默认 {v0} 分钟。下单面板的限价单按面板上自己填的有效期',
+    en: 'Limit and stop orders placed from the chart are canceled if still unfilled after this long, including the limit order a triggered stop limit leaves resting. The clock starts when the order is placed, amending does not restart it, and only later orders are affected. Blank = no expiry; default {v0} minutes. Limit orders from the order panel use the expiry entered there',
+  },
+  'perp-trade-settings-order-ttl-unit': {
+    zh: '有效期单位',
+    en: 'Expiry unit',
   },
   'perp-v0-h-expiry': { zh: '有效期 {v0} 小时', en: '{v0}h expiry' },
   'perp-v0-min-expiry': { zh: '有效期 {v0} 分钟', en: '{v0} min expiry' },

@@ -50,10 +50,14 @@ export function AlertDialogOverlay({
 
 export function AlertDialogContent({
   className,
+  container,
   ...props
-}: ComponentProps<typeof AlertDialogPrimitive.Content>) {
+}: ComponentProps<typeof AlertDialogPrimitive.Content> & {
+  /** Where to portal; also what lets happy-dom tests see it (see PopoverContent) */
+  container?: ComponentProps<typeof AlertDialogPrimitive.Portal>['container'];
+}) {
   return (
-    <AlertDialogPortal>
+    <AlertDialogPortal container={container}>
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
         data-slot='alert-dialog-content'

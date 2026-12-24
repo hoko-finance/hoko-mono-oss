@@ -28,6 +28,11 @@ export interface Keyed<T> {
   data: T;
 }
 
+export type WsQuota =
+  | { full: false; count: number; max: number }
+  /** This window was refused: the others use up the cap */
+  | { full: true; max: number | undefined };
+
 /**
  * Keys are always `${exchange}:${env}:${symbol}` (the unified symbol already
  * distinguishes option settlement families).
@@ -55,6 +60,12 @@ interface MarketState {
    */
   wsDownSince: number;
   /**
+   * The account's live connections and their cap (#2497): one per open
+   * window, all browsers and devices together. Undefined until the server
+   * says (an older api never does)
+   */
+  wsQuota: WsQuota | undefined;
+  /**
    * When the current connection opened, or its market channels were last
    * resubscribed after a hidden-tab trim (undefined until the first one)
    */
@@ -79,6 +90,7 @@ interface MarketState {
     channels: string[];
   }) => void;
   setWsStatus: (s: MarketState['wsStatus']) => void;
+  setWsQuota: (q: WsQuota | undefined) => void;
   /**
    * The market channels were resubscribed on the same connection (a hidden
    * tab trimmed to its alert channel coming back, #2257): their silence was
@@ -95,6 +107,8 @@ export const useMarketStore = create<MarketState>((set) => ({
   channelAt: {},
   wsStatus: 'disconnected',
   wsDownSince: Date.now(),
+  wsQuota: undefined,
+  setWsQuota: (wsQuota) => set({ wsQuota }),
   applyBatch: ({ tickers, optionQuotes, books, channels }) =>
     set((s) => {
       const at = Date.now();

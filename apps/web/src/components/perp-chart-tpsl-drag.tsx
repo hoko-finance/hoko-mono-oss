@@ -30,9 +30,9 @@ import {
 } from '@/lib/perp-protection-set';
 import { newRule, type PositionRuleDraft } from '@/lib/position-tpsl-rules';
 import { decimalsOf } from '@/lib/price-format';
+import type { LineActionCallbacks } from '@/lib/vela/chart-trading';
 import type { OrderLineDraw } from '@/lib/vela/order-layer';
 import { snapPriceToTick } from '@/lib/vela/order-lines';
-import type { LineActionCallbacks } from '@/lib/vela/perp-vela-chart';
 import { positionOfEntryKey } from '@/lib/vela/position-lines';
 import {
   type ChartPosition,
@@ -113,6 +113,16 @@ export function useChartTpslDrag({
    * same dialog, same submit path
    */
   openEditor: (who: string, leg: DragLeg) => void;
+  /**
+   * Place a whole-position leg at `price` without the editor ("保本止损"
+   * (Break-even stop), #2527): the caller's own dialog was the confirmation,
+   * whatever `drag-tpsl` says. The same request and "挂单中…" (Placing…) line
+   * as a confirm-free drag-out. Returns false when not taken (another new
+   * leg is open here, the position is gone): the caller has to say so
+   */
+  placeAt: (who: string, leg: DragLeg, price: number) => boolean;
+  /** Positions with a leg from this host pending / in flight */
+  busyWhos: ReadonlySet<string>;
 } {
   const [hovered, setHovered] = useState<string | undefined>();
   /**
@@ -414,7 +424,34 @@ export function useChartTpslDrag({
     });
   };
 
-  return { decorate, lineActions, dialogs, openEditor };
+  const placeAt = (who: string, leg: DragLeg, price: number) => {
+    const held = find(who);
+    if (!held || opening) return false;
+    setOpening({
+      who,
+      leg,
+      price,
+      before: sideKeys(who, leg),
+      draft: dragOutDraft(
+        leg,
+        price.toFixed(decimalsOf(tick)),
+        positionCtxOf(held),
+      ),
+      direct: true,
+    });
+    return true;
+  };
+
+  const busyWhos = useMemo(
+    () =>
+      new Set([
+        ...placing.map((p) => p.who),
+        ...(opening === null ? [] : [opening.who]),
+      ]),
+    [placing, opening],
+  );
+
+  return { decorate, lineActions, dialogs, openEditor, placeAt, busyWhos };
 }
 
 /**

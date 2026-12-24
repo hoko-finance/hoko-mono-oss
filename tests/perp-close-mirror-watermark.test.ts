@@ -82,11 +82,13 @@ let placed: { reduceOnly: boolean; markedBefore: boolean }[] = [];
 /** When the previous send finished (first time = before the call) */
 let since = 0;
 let heldQty = '10';
+/** Position reads after the close leg find the side empty (as they really do) */
+let flatAfterClose = false;
 
 const fakeClient = new Proxy(
   {
     getPositions: async () =>
-      Number(heldQty) > 0
+      Number(heldQty) > 0 && !(flatAfterClose && placed.length > 0)
         ? [
             {
               ref: { exchange: 'bitget', marketType: 'perp', symbol: SYM },
@@ -211,6 +213,7 @@ async function arm(): Promise<void> {
   lib.wm.resetMirrorWatermark(ACC);
   placed = [];
   heldQty = '10';
+  flatAfterClose = false;
   since = Date.now() - 1;
 }
 
@@ -255,11 +258,11 @@ describe.skipIf(!DB_UP)(
 
     test('reverse: the close leg and the open leg each raise the watermark before sending; no extra raise at the end', async () => {
       await arm();
-      const r = await lib.order.reversePerpPosition(USER, {
-        exchange: 'bitget',
-        symbol: SYM,
-        positionSide: 'long',
-      });
+      const r = await lib.order.reversePerpPosition(
+        USER,
+        { exchange: 'bitget', symbol: SYM, positionSide: 'long' },
+        { onSideFlat: async () => {} },
+      );
       // Both legs were really sent (otherwise "raised before the open leg"
       // would be a no-op)
       expect(r).toMatchObject({ ok: true, result: { open: {} } });
@@ -268,6 +271,60 @@ describe.skipIf(!DB_UP)(
         { reduceOnly: false, markedBefore: true },
       ]);
       expect(lib.wm.patchedSince('positions', ACC, since)).toBe(false);
+    });
+
+    // Demo 2026-12-24 (Bitget, SOL long reversed): the long's TP / SL plan
+    // orders rested until the reaper's 90s confirmation. The reverse's close
+    // leg flattens the side as a plain close does, so it hands over the same
+    test.each(['close', 'reverse'] as const)(
+      '%s: a side read back empty hands its plan legs over for cancel, once, as the old side',
+      async (kind) => {
+        await arm();
+        flatAfterClose = true;
+        const flat: unknown[] = [];
+        const onSideFlat = async (a: { credentials: unknown }) => {
+          const { credentials: _secret, ...rest } = a;
+          flat.push(rest);
+        };
+        const req = {
+          exchange: 'bitget',
+          symbol: SYM,
+          positionSide: 'long',
+        } as const;
+        const r =
+          kind === 'close'
+            ? await lib.order.closePerpPosition(
+                USER,
+                { ...req, execution: 'market' },
+                { onSideFlat },
+              )
+            : await lib.order.reversePerpPosition(USER, req, { onSideFlat });
+        expect(r).toMatchObject({ ok: true });
+        expect(placed.length).toBe(kind === 'close' ? 1 : 2);
+        expect(flat).toEqual([
+          {
+            account: { id: ACC, exchange: 'bitget' },
+            symbol: SYM,
+            positionSide: 'long',
+            marginMode: 'cross',
+          },
+        ]);
+      },
+    );
+
+    test('reverse: a side still read as open keeps its plan legs', async () => {
+      await arm();
+      let called = 0;
+      await lib.order.reversePerpPosition(
+        USER,
+        { exchange: 'bitget', symbol: SYM, positionSide: 'long' },
+        {
+          onSideFlat: async () => {
+            called++;
+          },
+        },
+      );
+      expect(called).toBe(0);
     });
   },
 );

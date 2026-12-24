@@ -1461,6 +1461,24 @@ export function perpRejectText(
 }
 
 /**
+ * Reject copy for a position's protection set (`PUT
+ * /perps/positions/protection`: the editor, and every TP/SL drag / tap on the
+ * chart), the whole request or one item. `trigger_price_crossed` here is about
+ * the trigger price the user gave: price went past it between the check on
+ * screen and the server's. The generic table's copy is about levels derived
+ * from a lot's cost by a template ("use a different strategy") and answered
+ * the wrong question, e.g. for "保本止损" (Break-even stop, #2527)
+ */
+export function protectionRejectText(
+  code: string | undefined,
+  exchange?: ExchangeId,
+): string {
+  return code === 'trigger_price_crossed'
+    ? t('perp-protection-trigger-crossed')
+    : perpRejectText(code, exchange);
+}
+
+/**
  * Only takes ok/status/json: hono RPC's response type is "a union per status
  * code", and writing the success body into the signature makes TS try, and
  * fail, to narrow the union at every call site. The success body's type is
@@ -2646,7 +2664,11 @@ export function useSetPerpProtection(
       invalidateActivity(queryClient);
       if (e instanceof PerpRequestError && e.code === 'protection_stale')
         return;
-      toast.error(e.message);
+      toast.error(
+        e instanceof PerpRequestError && e.code === 'trigger_price_crossed'
+          ? protectionRejectText(e.code)
+          : e.message,
+      );
     },
   });
 }
@@ -2872,10 +2894,23 @@ export function usePerpLeverageInfo(
    * absent = the exchange's currently selected order account
    */
   accountOverride?: string,
+  /**
+   * For a caller with no default to fall back on (a 「行情」 window,
+   * lib/markets/window-form.ts): how long until it is asked again while
+   * unread. Must return false once read — see "no polling" above
+   */
+  retryUnread?: (query: {
+    state: {
+      data: { long?: number; short?: number } | undefined;
+      dataUpdateCount: number;
+      errorUpdateCount: number;
+    };
+  }) => number | false,
 ) {
   const selected = useTradeAccountId(exchange);
   const accountId = accountOverride ?? selected;
   return useQuery({
+    ...(retryUnread ? { refetchInterval: retryUnread } : {}),
     queryKey: ['perp-leverage', exchange, accountId, symbol, marginMode],
     queryFn: async ({ signal }) => {
       const res = await api.perps.leverage.$get(

@@ -544,6 +544,21 @@ describe('mapPendingOrder', () => {
     expect(mkt?.price).toBeUndefined();
   });
 
+  /**
+   * `algoId` names the strategy that placed the order even when Hoko never
+   * gave it an algoClOrdId (a position stop set in the OKX app); the api
+   * matches it to the position leg it was (empty string = not a child)
+   */
+  test('algoId surfaced as algoOrderId; empty string means none', () => {
+    expect(
+      mapPendingOrder({ ...pending, algoId: '3210987654' }, '0.01')
+        ?.algoOrderId,
+    ).toBe('3210987654');
+    expect(
+      mapPendingOrder({ ...pending, algoId: '' }, '0.01'),
+    ).not.toHaveProperty('algoOrderId');
+  });
+
   test('unsupported market types (SPOT/MARGIN) → null for the caller to drop', () => {
     expect(mapPendingOrder({ ...pending, instType: 'SPOT' }, '1')).toBeNull();
   });

@@ -1,6 +1,7 @@
 // Hoko — generated declarations; the source is not public. Elastic License 2.0, see LICENSE at the repository root.
 import type { VelaWorkspace } from '@luxalgo/vela/workspace';
 import { type PositionOrderKind, type PositionTool } from './position-order';
+type Chart = VelaWorkspace['chart'];
 export interface PositionOrderItem {
     kind: PositionOrderKind;
     label: string;
@@ -16,8 +17,9 @@ export declare function positionActionShows(d: {
 export declare function PositionOrderBarMenu({ ws, box, entry, refPrice, enabled, touchLayout, }: {
     ws: VelaWorkspace;
     box: HTMLElement;
-    entry: () => PositionOrderEntry | undefined;
-    refPrice: () => number | undefined;
+    entry: (chart?: Chart) => PositionOrderEntry | undefined;
+    refPrice: (chart: Chart) => number | undefined;
     enabled: () => boolean;
     touchLayout: boolean;
 }): import("react").ReactPortal | null;
+export {};

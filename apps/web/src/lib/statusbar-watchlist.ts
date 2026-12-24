@@ -5,6 +5,9 @@
  * complete ordered list the server wants.
  */
 
+import { displaySymbol } from '@hoko/schemas';
+import type { Watchlist } from './watchlist-groups';
+
 /** Gap between chips (px); must match the strip's `gap-*` class */
 export const CHIP_GAP_PX = 4;
 
@@ -108,6 +111,41 @@ export function mergeSubsetOrder(
 export function moveToFront(full: readonly string[], symbol: string) {
   const i = full.indexOf(symbol);
   return i < 0 ? [...full] : moveItem(full, i, 0);
+}
+
+/** A group in the "+N" list; `id` and `name` null = 「未分组」 (Ungrouped) */
+export interface MoreSection {
+  id: string | null;
+  name: string | null;
+  symbols: string[];
+}
+
+/**
+ * The "+N" list by group, in the watchlist's display order (so the strip's
+ * chips are its first rows): only what is listed on this exchange and matches
+ * the query, and no group left empty by that. `query` upper-case: part of the
+ * coin, or the start of the contract name ("ETHU…"). Not any part of the
+ * name: every one ends in USDT, so "T" would match them all
+ */
+export function moreSections(
+  { items, groups }: Pick<Watchlist, 'items' | 'groups'>,
+  rows: readonly { symbol: string; base: string }[],
+  query: string,
+): MoreSection[] {
+  const hits = new Set(
+    rows
+      .filter(
+        (r) =>
+          r.base.includes(query) || displaySymbol(r.symbol).startsWith(query),
+      )
+      .map((r) => r.symbol),
+  );
+  return [...groups, { id: null, name: null }].flatMap(({ id, name }) => {
+    const symbols = items
+      .filter((x) => x.groupId === id && hits.has(x.symbol))
+      .map((x) => x.symbol);
+    return symbols.length > 0 ? [{ id, name, symbols }] : [];
+  });
 }
 
 /** Same order, element by element */

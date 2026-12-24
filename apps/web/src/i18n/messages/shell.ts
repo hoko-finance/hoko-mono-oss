@@ -440,6 +440,24 @@ export const shell = {
     zh: '已断开 {dur}',
     en: 'Disconnected {dur}',
   },
+  // The per-account connection cap (#2497): one connection per open window
+  'shell-feed-windows': { zh: '实时窗口', en: 'Live windows' },
+  'shell-feed-windows-hint': {
+    zh: '你的账号现在有几个窗口在用实时推送，所有浏览器和设备合计。达到上限后，新开的窗口改为定时刷新。',
+    en: 'How many windows are getting live data on your account, across all browsers and devices. Past the limit, new windows refresh on a timer instead.',
+  },
+  'shell-feed-over-cap': {
+    zh: '实时窗口已满，定时刷新中',
+    en: 'Live window limit reached · refreshing on a timer',
+  },
+  'shell-feed-over-cap-hint-n': {
+    zh: '已有 {n} 个窗口在用实时推送（所有浏览器和设备合计），这个窗口改为每隔几秒刷新。关掉不用的窗口，这里会在半分钟内自动恢复。',
+    en: '{n} windows already get live data (all browsers and devices together), so this one refreshes every few seconds. Close one you don’t need and this window reconnects within half a minute.',
+  },
+  'shell-feed-over-cap-hint': {
+    zh: '使用实时推送的窗口太多了（所有浏览器和设备合计），这个窗口改为每隔几秒刷新。关掉不用的窗口，这里会在半分钟内自动恢复。',
+    en: 'Too many windows get live data (all browsers and devices together), so this one refreshes every few seconds. Close one you don’t need and this window reconnects within half a minute.',
+  },
   'shell-feed-last-update-ago': {
     zh: '最后一笔行情 {dur}前',
     en: 'Last update {dur} ago',

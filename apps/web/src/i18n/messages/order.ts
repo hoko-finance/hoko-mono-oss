@@ -129,6 +129,14 @@ export const order = {
     zh: '本平台策略触发后代发的委托',
     en: 'Placed by Hoko when one of your strategy legs fired.',
   },
+  'order-placed-hoko-when-stop-loss-fired': {
+    zh: '你在本平台设的止损触发后，由平台代发的平仓单。限价执行时，价格越过委托价它就会挂着等成交——这时仓位上已经没有这条止损了',
+    en: 'Placed by Hoko when your stop-loss fired. With limit execution it can rest unfilled if the price ran past the limit — and the position no longer has that stop-loss.',
+  },
+  'order-placed-hoko-when-take-profit-fired': {
+    zh: '你在本平台设的止盈触发后，由平台代发的平仓单。限价执行时，价格回头越过委托价它就会挂着等成交',
+    en: 'Placed by Hoko when your take-profit fired. With limit execution it can rest unfilled if the price turned back past the limit.',
+  },
 
   // —— History attribution ——
   'order-hoko-orders-only': { zh: '只含本平台委托', en: 'Hoko orders only' },

@@ -1,0 +1,1 @@
+ALTER TABLE "hoko"."fills" ADD COLUMN "lots_skipped_at" timestamp with time zone;

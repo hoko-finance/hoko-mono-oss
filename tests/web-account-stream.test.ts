@@ -32,7 +32,9 @@ describe('position private push wiring', () => {
     // Subscribed per selected account (#837), no longer the old per-user
     // channel (which would make engine open every account)
     expect(hook).not.toContain("'acct:me:positions'");
-    expect(hook).toContain('useTradeAccountId(usePerpExchange())');
+    // …the perps page's venue, or the one a 「行情」 window names (#2519)
+    expect(hook).toContain('const perpsExchange = usePerpExchange();');
+    expect(hook).toContain('useTradeAccountId(exchange ?? perpsExchange)');
     expect(hook).toContain("queryKey: ['perp-positions']");
   });
 

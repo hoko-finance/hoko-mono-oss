@@ -49,7 +49,11 @@ import { perpCostForQuantity, perpQuantityForCost } from '@hoko/schemas';
 import { t } from '../i18n';
 import { isTradFiBase } from './coin-names';
 import { ceilToStep, floorToStep } from './grid';
-import { perpLossForQuantity, perpQuantityForLoss } from './perp-loss-sizing';
+import {
+  perpLossForQuantity,
+  perpQuantityForLoss,
+  type StopPct,
+} from './perp-loss-sizing';
 
 export type PerpQtyUnit = 'base' | 'quote' | 'cont' | 'lot' | 'cost' | 'loss';
 
@@ -107,9 +111,9 @@ export interface PerpQtyUnitContext {
   leverage?: number;
   /**
    * Only the "亏损额" (loss) basis (#1972): the trade settings' stop percent
-   * (ROE −X%, `draftRisk.costPct`); absent = loss conversion not possible
+   * (ROE −X%, `draftRisk.costPct`) or its ATR stop (#2514); absent = loss conversion not possible
    */
-  stopPct?: number;
+  stopPct?: StopPct;
   /**
    * Only the "亏损额" (loss) basis (#1976): the price the stop is measured
    * from, when that isn't `price` — the server anchors an order's TP/SL at

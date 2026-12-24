@@ -1,0 +1,2 @@
+/*! Hoko — compiled output; the source is not public. Elastic License 2.0, see LICENSE at the repository root. Built on Vela (@luxalgo/vela, Apache-2.0): see apps/web/public/licenses/vela/. */
+const n=new WeakMap;export function trackVisibleRange(e){n.set(e.data,e)}export function visibleRangeOf(e,a){return n.get(e)?.getVisibleRange()??a}

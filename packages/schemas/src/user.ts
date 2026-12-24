@@ -3,7 +3,7 @@ import { apiKeyCheckResult } from './account';
 import { timestampMs } from './common';
 import { DISPLAY_PREFS_KEY, displayPrefsDoc } from './display-prefs';
 import { exchangeId } from './exchange';
-import { perpSymbol } from './perp';
+import { PERP_MAX_TTL_MINUTES, perpSymbol } from './perp';
 
 export const user = z.object({
   id: z.uuid(),
@@ -392,6 +392,12 @@ export type WatchlistChangedResponse = z.infer<typeof watchlistChangedResponse>;
  *   frontends not yet refreshed (PWA caching old bundles) still write it, and
  *   rejecting would lose drawings; it's also kept for rollback;
  * - `indicators:v1`: one global copy of indicators;
+ * - `option-indicators:v1`: the pro options K-line chart's indicators
+ *   (2026-12-19), one global copy for every option contract; its own key, not
+ *   the perps chart's `indicators:v1` (an option's premium chart is read with
+ *   other studies, and sharing would push one chart's edits onto the other).
+ *   Same value shape as `indicators:v1`; option drawings aren't kept
+ *   (short-lived contracts);
  * - `layers:v1`: toggles for what's overlaid on the basic chart (orders /
  *   positions / breakeven / TP/SL / fills / high-low, #1009), one global
  *   copy, value is web's PerpChartLayers;
@@ -434,14 +440,22 @@ export type WatchlistChangedResponse = z.infer<typeof watchlistChangedResponse>;
  * - `markets:v1`: the multi-chart 「行情」 (Markets) page's whole workspace
  *   (layout, each window's market, drawings, indicators), one global copy,
  *   value is Vela's state document as is (Vela validates it on restore;
- *   only JSON and size are checked here, like drawings).
+ *   only JSON and size are checked here, like drawings). Since #2488 it is
+ *   the default one of several named layouts: it keeps this key, so nothing
+ *   migrates and older bundles still read and write it;
+ * - `markets:v1:{id}`: each further layout of that page, same value;
+ * - `markets-layouts:v1`: that page's layout list — names and order — one
+ *   global copy, value is marketsLayoutsDoc below (shape validated by the
+ *   server: every window builds its layout menu from it).
  * Only these shapes are accepted: keys are user-controlled, and not
  * constraining the shape would give every account a storage bucket with
  * arbitrary keys.
  */
 const PERP_RE = '[A-Z0-9]+-[A-Z]+-PERP';
+/** A Markets layout's id (`markets:v1:{id}`): random, made by the client */
+const MARKETS_LAYOUT_ID_RE = '[a-z0-9]{8}';
 const CHART_STATE_KEY_RE = new RegExp(
-  `^(?:indicators:v1|layers:v1|markets:v1|prefs:v1|confirm:v1|trade:v1|colors:v1|display:v1|layout:v1|sessions:v1|quicktrade:v1|tv-studies:v1|drawings:v1:(?:${exchangeId.options.join('|')}):(?:live|demo):${PERP_RE}|drawings:v2:(?:live|demo):${PERP_RE}|tv-drawings:v1:(?:live|demo):${PERP_RE})$`,
+  `^(?:indicators:v1|option-indicators:v1|layers:v1|markets:v1(?::${MARKETS_LAYOUT_ID_RE})?|markets-layouts:v1|prefs:v1|confirm:v1|trade:v1|colors:v1|display:v1|layout:v1|sessions:v1|quicktrade:v1|tv-studies:v1|drawings:v1:(?:${exchangeId.options.join('|')}):(?:live|demo):${PERP_RE}|drawings:v2:(?:live|demo):${PERP_RE}|tv-drawings:v1:(?:live|demo):${PERP_RE})$`,
 );
 export const chartStateKey = z
   .string()
@@ -467,8 +481,113 @@ export const CHART_STATE_MAX_BYTES = 256 * 1024;
  */
 export const CHART_STATES_GET_MAX = 20;
 
-/** The 「行情」 (Markets) page's workspace (see the key list above) */
+/**
+ * The 「行情」 (Markets) page's workspace (see the key list above): the
+ * default layout
+ */
 export const MARKETS_STATE_KEY = 'markets:v1';
+/** The chart-states key that stores the Markets page's layout list (#2488) */
+export const MARKETS_LAYOUTS_KEY = 'markets-layouts:v1';
+
+/**
+ * Layouts an account can keep, the default one included. Kept, not open:
+ * a stored layout costs one row, live connections are counted per open
+ * window (WS_MAX_CONNECTIONS_PER_USER)
+ */
+export const MARKETS_LAYOUTS_MAX = 20;
+export const MARKETS_LAYOUT_NAME_MAX = 20;
+
+export const marketsLayoutId = z
+  .string()
+  .regex(new RegExp(`^${MARKETS_LAYOUT_ID_RE}$`), 'invalid layout id');
+
+/** The key a layout's workspace is stored under; null = the default one */
+export function marketsStateKey(id: string | null): string {
+  return id === null ? MARKETS_STATE_KEY : `${MARKETS_STATE_KEY}:${id}`;
+}
+
+/**
+ * What the default layout is called while it has no name of its own, in both
+ * UI languages, as compared: no other layout can take either, whatever the
+ * user's language (same reason as WATCHLIST_GROUP_RESERVED_KEYS)
+ */
+export const MARKETS_LAYOUT_RESERVED_KEYS: readonly string[] = [
+  '默认布局',
+  'default layout',
+];
+
+/** A layout name as compared: trimmed, case ignored */
+export function marketsLayoutNameKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+export type MarketsLayoutNameProblem =
+  | 'empty'
+  | 'too_long'
+  | 'reserved'
+  | 'taken';
+
+/**
+ * Why `name` can't be used for a layout, or null. `selfId` = the layout being
+ * renamed (keeping its own name is fine), null = the default one, undefined =
+ * a new one. The web warns with it before saving, marketsLayoutsDoc enforces
+ * it on the server
+ */
+export function marketsLayoutNameProblem(
+  name: string,
+  layouts: Pick<MarketsLayoutsDoc, 'defaultName' | 'items'>,
+  selfId?: string | null,
+): MarketsLayoutNameProblem | null {
+  const trimmed = name.trim();
+  if (trimmed === '') return 'empty';
+  if ([...trimmed].length > MARKETS_LAYOUT_NAME_MAX) return 'too_long';
+  const key = marketsLayoutNameKey(trimmed);
+  if (selfId !== null && MARKETS_LAYOUT_RESERVED_KEYS.includes(key))
+    return 'reserved';
+  const { defaultName, items } = layouts;
+  if (
+    items.some((l) => l.id !== selfId && marketsLayoutNameKey(l.name) === key)
+  )
+    return 'taken';
+  if (
+    selfId !== null &&
+    defaultName !== undefined &&
+    marketsLayoutNameKey(defaultName) === key
+  )
+    return 'taken';
+  return null;
+}
+
+/**
+ * The Markets page's layouts besides the default one, in menu order.
+ * `defaultName` is absent until the user renames the default layout
+ */
+export const marketsLayoutsDoc = z
+  .strictObject({
+    version: z.literal(1),
+    defaultName: z.string().optional(),
+    items: z
+      .array(z.strictObject({ id: marketsLayoutId, name: z.string() }))
+      .max(MARKETS_LAYOUTS_MAX - 1),
+  })
+  .superRefine((doc, ctx) => {
+    if (new Set(doc.items.map((l) => l.id)).size !== doc.items.length) {
+      ctx.addIssue({ code: 'custom', message: 'duplicate layout id' });
+    }
+    const check = (name: string, selfId: string | null) => {
+      const problem = marketsLayoutNameProblem(name, doc, selfId);
+      if (problem) {
+        ctx.addIssue({ code: 'custom', message: `layout name ${problem}` });
+      }
+    };
+    if (doc.defaultName !== undefined) check(doc.defaultName, null);
+    for (const l of doc.items) check(l.name, l.id);
+  });
+export interface MarketsLayoutsDoc {
+  version: 1;
+  defaultName?: string | undefined;
+  items: { id: string; name: string }[];
+}
 
 /**
  * Values are Vela's documents as is (drawings `drawings.toJSON()` /
@@ -569,6 +688,34 @@ export const slippagePct = z
   );
 
 /**
+ * How long a limit / stop order placed from the chart may stay unfilled
+ * before it is canceled automatically. The value is kept with the unit the
+ * user picked, so "2 hours" doesn't come back as "120 minutes".
+ *
+ * 15 minutes when never set (user decision 2026-12-24); `null` = the user
+ * cleared the field, no expiry — it has to be told apart from "never set".
+ */
+export const PENDING_ORDER_TTL_DEFAULT = {
+  value: 15,
+  unit: 'min',
+} as const satisfies PendingOrderTtl;
+
+export const pendingOrderTtl = z
+  .object({
+    value: z.number().int().positive(),
+    unit: z.enum(['min', 'hour']),
+  })
+  .refine(
+    (v) => pendingOrderTtlMinutes(v) <= PERP_MAX_TTL_MINUTES,
+    `at most ${PERP_MAX_TTL_MINUTES} minutes`,
+  );
+export type PendingOrderTtl = { value: number; unit: 'min' | 'hour' };
+
+export function pendingOrderTtlMinutes(ttl: PendingOrderTtl): number {
+  return ttl.unit === 'hour' ? ttl.value * 60 : ttl.value;
+}
+
+/**
  * Whether a perp order / close / reverse plays a sound when its ack proves
  * it filled. On when never set (user decision 2026-10-28)
  */
@@ -661,6 +808,63 @@ export const DRAFT_RISK_REWARD_RISK_DEFAULT = 2;
 export const DRAFT_RISK_REWARD_RISK_MIN = 1;
 export const DRAFT_RISK_REWARD_RISK_MAX = 10;
 export const DRAFT_RISK_REWARD_RISK_DECIMALS = 1;
+
+/**
+ * What the stop distance is measured by (#2514), wherever `costPct` is read
+ * (the draft line's second mode, the "亏损额" (Loss) size unit, the position
+ * tool's one-click placement):
+ * - `costPct`: ROE −X%, a price move of X% ÷ leverage (all there was before);
+ * - `atr`: multiple × ATR of the contract's own closed candles, a price
+ *   distance that ignores the leverage and follows volatility.
+ * A field of its own rather than a third `mode`: a web build older than an
+ * enum value fails the parse of the **whole** `trade:v1` document, falls
+ * back to the defaults and overwrites the user's settings with them on its
+ * next change. An unknown field just passes through (loose objects)
+ */
+export const DRAFT_RISK_STOP_BASES = ['costPct', 'atr'] as const;
+export type DraftRiskStopBasis = (typeof DRAFT_RISK_STOP_BASES)[number];
+export const DRAFT_RISK_STOP_BASIS_DEFAULT: DraftRiskStopBasis = 'costPct';
+/**
+ * ATR multiple. 1.5 when never set. Under 0.5 a single ordinary candle takes
+ * the stop out (and the loss-amount size explodes); one decimal, like the
+ * reward:risk
+ */
+export const DRAFT_RISK_ATR_MULT_DEFAULT = 1.5;
+export const DRAFT_RISK_ATR_MULT_MIN = 0.5;
+export const DRAFT_RISK_ATR_MULT_MAX = 10;
+export const DRAFT_RISK_ATR_MULT_DECIMALS = 1;
+/**
+ * ATR length in bars, 14 when never set (Wilder's, and every charting
+ * tool's default). At most 50: the ATR is worked out from one page of
+ * candles (300 bars), and Wilder's smoothing needs several times its length
+ * to forget its seed — past 50 the number would drift from the chart's
+ */
+export const DRAFT_RISK_ATR_LENGTH_DEFAULT = 14;
+export const DRAFT_RISK_ATR_LENGTH_MIN = 2;
+export const DRAFT_RISK_ATR_LENGTH_MAX = 50;
+/**
+ * The candles the ATR is taken on: fixed here, not the chart's interval —
+ * flipping the chart to look at another timeframe must not resize the next
+ * order. No 1D: its bars open at UTC+8 on the exchanges, and a daily ATR ×
+ * 1.5 is past liquidation from ~10x
+ */
+export const DRAFT_RISK_ATR_INTERVALS = ['5m', '15m', '1H', '4H'] as const;
+export type DraftRiskAtrInterval = (typeof DRAFT_RISK_ATR_INTERVALS)[number];
+export const DRAFT_RISK_ATR_INTERVAL_DEFAULT: DraftRiskAtrInterval = '1H';
+
+export const draftRiskAtrMult = z
+  .number()
+  .min(DRAFT_RISK_ATR_MULT_MIN)
+  .max(DRAFT_RISK_ATR_MULT_MAX)
+  .refine(
+    (v) => hasAtMostDecimals(v, DRAFT_RISK_ATR_MULT_DECIMALS),
+    `at most ${DRAFT_RISK_ATR_MULT_DECIMALS} decimal`,
+  );
+export const draftRiskAtrLength = z
+  .number()
+  .int()
+  .min(DRAFT_RISK_ATR_LENGTH_MIN)
+  .max(DRAFT_RISK_ATR_LENGTH_MAX);
 
 export const draftRiskLossAmount = z
   .number()
@@ -760,12 +964,16 @@ export const draftRiskPrefs = z.looseObject({
   accountBalance: draftRiskAccountBalance.optional(),
   riskPct: draftRiskRiskPct.optional(),
   includeFees: z.boolean().optional(),
+  stopBasis: z.enum(DRAFT_RISK_STOP_BASES).optional(),
+  atrMult: draftRiskAtrMult.optional(),
+  atrLength: draftRiskAtrLength.optional(),
+  atrInterval: z.enum(DRAFT_RISK_ATR_INTERVALS).optional(),
 });
 export type DraftRiskPrefs = z.infer<typeof draftRiskPrefs>;
 
 /**
  * Order preferences (the value of `trade:v1`). Only stores what the user
- * changed: a missing `slippagePct` / `fillSound` / `alertSound` /
+ * changed: a missing `slippagePct` / `pendingOrderTtl` / `fillSound` / `alertSound` /
  * `tpslSound` / `soundInSilentMode` / `draftRisk` field follows
  * the default, so users who never touched it follow a later change of the
  * default.
@@ -781,6 +989,7 @@ export type DraftRiskPrefs = z.infer<typeof draftRiskPrefs>;
  */
 export const tradePrefsDoc = z.looseObject({
   slippagePct: slippagePct.optional(),
+  pendingOrderTtl: pendingOrderTtl.nullable().optional(),
   fillSound: z.boolean().optional(),
   alertSound: z.boolean().optional(),
   tpslSound: z.boolean().optional(),
@@ -1158,7 +1367,8 @@ export const setChartStateRequest = z
     // directly". Order preferences likewise: this one sets an order's price
     // Candle colors likewise: they reach TradingView overrides as is. The
     // split layout likewise: it is restored into the chart's construction
-    // (cell identities, intervals, indicator ledgers)
+    // (cell identities, intervals, indicator ledgers). The Markets layout
+    // list likewise: every window builds its menu from it
     if (v.value === null) return;
     const checked = {
       [CONFIRM_PREFS_KEY]: [confirmPrefsDoc, 'invalid confirm prefs'],
@@ -1170,6 +1380,7 @@ export const setChartStateRequest = z
         'invalid chart cell sessions',
       ],
       [DISPLAY_PREFS_KEY]: [displayPrefsDoc, 'invalid display prefs'],
+      [MARKETS_LAYOUTS_KEY]: [marketsLayoutsDoc, 'invalid markets layouts'],
     } as const;
     const entry = (checked as Record<string, readonly [z.ZodType, string]>)[
       v.key

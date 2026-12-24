@@ -492,8 +492,10 @@ export type PositionTpsl = z.infer<typeof positionTpsl>;
  * `position_stop_loss_limit`…, see the adapter's bitgetTriggerLeg), with no
  * price matching: the leg kind is a fact labeled by the exchange, while
  * guessing by price would also paint ordinary limit close orders the user
- * placed in the app as "TP triggered". OKX child orders carry no leg kind, so
- * this section isn't produced for now.
+ * placed in the app as "TP triggered". OKX child orders carry no leg kind;
+ * the api names them from their `algoId` against the legs it saw resting
+ * on that position (api's `algoTriggerLegs`, 2026-12-19), and leaves them
+ * out when that can't tell.
  *
  * Display only: canceling/amending this order goes through no protection-leg
  * chain (it is already an ordinary order).
@@ -1438,6 +1440,19 @@ export const perpPlanOrderRequest = z
      */
     templateId: z.uuid().optional(),
     /**
+     * Order time-to-live (minutes), same meaning as perpOrderRequest's: what
+     * is still unfilled at `ledger created_at + ttl` is canceled — the plan
+     * order itself while untriggered, or the limit child it left resting.
+     * Omitted = no TTL. Neither exchange takes an expiry on plan orders, so
+     * the api cancels on a timer (lib/perp-plan-ttl.ts).
+     */
+    ttlMinutes: z
+      .number()
+      .int()
+      .positive()
+      .max(PERP_MAX_TTL_MINUTES)
+      .optional(),
+    /**
      * The trade reason written with the order (#1981). Not an order
      * parameter: the api takes it off before placing and stores it once the
      * order is accepted; the ack's `noteSaved` says whether that worked
@@ -1454,6 +1469,14 @@ export const perpPlanOrderRequest = z
   .refine((v) => !(v.reduceOnly && v.templateId !== undefined), {
     message: 'reduceOnly plan orders cannot carry a tpsl template',
     path: ['templateId'],
+  })
+  /**
+   * A reduce-only plan order is protection (a stop / take-profit): expiring
+   * it would silently leave the position naked
+   */
+  .refine((v) => !(v.reduceOnly && v.ttlMinutes !== undefined), {
+    message: 'reduceOnly plan orders cannot carry a ttl',
+    path: ['ttlMinutes'],
   });
 export type PerpPlanOrderRequest = z.infer<typeof perpPlanOrderRequest>;
 
@@ -1617,6 +1640,14 @@ export const perpPlanOrder = z.object({
    * snapshot (old rows).
    */
   tpsl: perpPlanAttachedTpsl.optional(),
+  /**
+   * Order time-to-live (minutes) and the moment it runs out, both from the
+   * local ledger. `expiresTs` is sent rather than derived from `createdTs`:
+   * that one is the exchange's clock, while the expiry scan counts from the
+   * ledger row. Both omitted = no TTL.
+   */
+  ttlMinutes: z.number().int().positive().optional(),
+  expiresTs: z.number().optional(),
 });
 export type PerpPlanOrder = z.infer<typeof perpPlanOrder>;
 

@@ -238,6 +238,21 @@ export const order = z.object({
    */
   algoClientOrderId: z.string().optional(),
   /**
+   * Exchange-side id of the **strategy order that triggered this order**
+   * (OKX's `algoId`: empty unless an algo order placed it). Unlike
+   * `algoClientOrderId` it is there for strategies Hoko never named — a
+   * position-level stop the user set or moved in the OKX app has no
+   * `algoClOrdId`, but its id is what the position's TP/SL leg reads back as
+   * `orderId`.
+   *
+   * Use: naming **which leg** an OKX child order came from (OKX doesn't say
+   * TP or SL on the child, see `triggerLeg`): the api matches this id
+   * against the legs it saw resting on the position before the trigger
+   * (`perp_tpsl_leg_sightings`). Omitted = not a strategy child, or the
+   * exchange doesn't give it.
+   */
+  algoOrderId: z.string().optional(),
+  /**
    * Order nature labeled by the exchange (liquidation/ADL/delivery…);
    * omitted = upstream didn't say, see execKind
    */
@@ -254,6 +269,12 @@ export const order = z.object({
    * user, and blurring them as "conditional order triggered" says nothing.
    * When omitted, callers may degrade to inferring by price (see api's
    * inferClaimedLeg), but **never** write "unknown" as one side.
+   *
+   * On activity rows (the panel's order lists) the api also fills it for
+   * orders **engine placed when a Hoko-monitored leg triggered**, from that
+   * leg's kind (`triggerLegsByOrder`) — a fact we hold, not a guess. Its
+   * use there: a limit-execution stop whose order rests unfilled must read
+   * as "止损已触发", not as a plain reduce-only limit (2026-12-19).
    */
   triggerLeg: z.enum(['tp', 'sl']).optional(),
 });

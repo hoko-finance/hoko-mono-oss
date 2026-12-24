@@ -4,7 +4,7 @@
 #              (HOKO_PAPER; docker/server/entrypoint.sh)
 #   `gateway`  nginx with the built frontend inside, configured from the
 #              environment at start (docker/gateway/entrypoint.sh)
-FROM oven/bun:1.4.4 AS deps
+FROM oven/bun:1.5.0 AS deps
 WORKDIR /app
 COPY . .
 RUN bun install --frozen-lockfile --ignore-scripts

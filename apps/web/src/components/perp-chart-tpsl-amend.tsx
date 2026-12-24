@@ -120,6 +120,15 @@ export function useChartTpslAmend({
    * `protection_stale` (one protection change per position, PR #1444 review)
    */
   tapEdit: { can: (key: string) => boolean; open: (key: string) => void };
+  /**
+   * Move a leg to `price` as if dragged there ("保本止损" (Break-even stop),
+   * #2527), whatever `drag-amend` says: `direct` = the caller's own dialog
+   * was the confirmation, `editor` = open the editor with the trigger filled
+   * in. Like `tapEdit`, doesn't look at `readOnly`. Returns false when not
+   * taken (another change is open here, the line is gone): the caller's
+   * dialog has to say so, nothing here will
+   */
+  moveTo: (key: string, price: number, how: 'direct' | 'editor') => boolean;
   /** Positions this host has a change pending / in flight for */
   busyWhos: ReadonlySet<string>;
   dialogs: ReactNode;
@@ -381,15 +390,16 @@ export function useChartTpslAmend({
 
   /**
    * Plain re-price of `lv` to `px` (#1049): the editor when `drag-amend`
-   * confirms, else submitted directly. `confirmed` = the user already chose
-   * it in the merge dialog: submitted directly, no second confirmation
+   * confirms, else submitted directly. `how` overrides that setting:
+   * `direct` = the user already chose it in a dialog (merge, break-even
+   * stop), no second confirmation; `editor` = always the editor
    */
   const reprice = (
     key: string,
     lv: PriceLevel,
     held: ChartPosition,
     px: number,
-    confirmed: boolean,
+    how?: 'direct' | 'editor',
   ) => {
     if (!lv.leg) {
       set(key, undefined);
@@ -411,7 +421,7 @@ export function useChartTpslAmend({
       price: px,
       trigger: px.toFixed(decimalsOf(tick)),
       // Read at the moment of release (in the callback, not during render)
-      direct: confirmed || !needsConfirmNow('drag-amend'),
+      direct: how ? how === 'direct' : !needsConfirmNow('drag-amend'),
     });
   };
 
@@ -468,7 +478,7 @@ export function useChartTpslAmend({
         set(key, undefined);
         return;
       }
-      reprice(key, lv, position, px, false);
+      reprice(key, lv, position, px);
     },
   };
 
@@ -511,6 +521,14 @@ export function useChartTpslAmend({
       const position = positionOf(levelOf(key));
       if (position && canTapEdit(key)) setEditing(position);
     },
+  };
+  const moveTo = (key: string, price: number, how: 'direct' | 'editor') => {
+    const lv = levelOf(key);
+    const held = positionOf(lv);
+    // The same gate as the menu's "修改" (Edit): one change at a time
+    if (!lv?.leg || !held || !canTapEdit(key)) return false;
+    reprice(key, lv, held, price, how);
+    return true;
   };
   // The position vanished while the editor is open: close it (same as the
   // drag branch)
@@ -657,7 +675,7 @@ export function useChartTpslAmend({
         }}
         onReprice={() => {
           setMergeAsk(null);
-          reprice(key, from, held, price, true);
+          reprice(key, from, held, price, 'direct');
         }}
         onDiscard={() => {
           setMergeAsk(null);
@@ -722,7 +740,16 @@ export function useChartTpslAmend({
     );
   }
 
-  return { decorate, drag, lineTitle, openEditor, tapEdit, busyWhos, dialogs };
+  return {
+    decorate,
+    drag,
+    lineTitle,
+    openEditor,
+    tapEdit,
+    moveTo,
+    busyWhos,
+    dialogs,
+  };
 }
 
 /**

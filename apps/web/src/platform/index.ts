@@ -373,7 +373,10 @@ export function isPrimaryAppWindow(): boolean {
   return desktopBridge()?.windowRole !== 'popout';
 }
 
-/** This page is a chart window popped out of 「行情」 (#2338) */
+/**
+ * This page is in a window opened from 「行情」 (#2338): a popped-out chart,
+ * or one of its layouts (#2492) — the address tells which
+ */
 export function isPopoutWindow(): boolean {
   return desktopBridge()?.windowRole === 'popout';
 }
@@ -388,6 +391,38 @@ export function openChartWindow(chart: HokoDesktopChart): Promise<void> {
   const open = desktopBridge()?.openChartWindow;
   if (!open) return Promise.reject(new Error('openChartWindow unavailable'));
   return Promise.resolve().then(() => open(chart));
+}
+
+/**
+ * Opens a 「行情」 layout in an app window of the desktop app, or brings the
+ * one showing it forward (#2492); null = the default one. Rejects when the
+ * shell refuses (too many open). Undefined in a browser, and in shells from
+ * before it
+ */
+export function desktopLayoutWindow():
+  | ((layoutId: string | null) => Promise<void>)
+  | undefined {
+  const open = desktopBridge()?.openLayoutWindow;
+  if (typeof open !== 'function') return undefined;
+  return (layoutId) => Promise.resolve().then(() => open(layoutId));
+}
+
+/**
+ * This browser can show a second window or tab of ours next to this one.
+ * Not a phone (one page on screen at a time), nor an iPad's home-screen app
+ * (one window per app, as far as we know). An iPad browser opens a tab,
+ * which can be put side by side
+ */
+export function canOpenBrowserWindow(): boolean {
+  if (getPlatform() !== 'web' || typeof navigator === 'undefined') return false;
+  const { userAgent, maxTouchPoints } = navigator;
+  if (/iPhone|iPod|Android.*Mobile/i.test(userAgent)) return false;
+  // `standalone` is Apple's own flag; the touch points leave out a Mac's
+  // Dock app, whose user agent the iPad shares
+  return !(
+    maxTouchPoints > 1 &&
+    (navigator as { standalone?: boolean }).standalone === true
+  );
 }
 
 /** The shell shows a price in the menu bar / tray (#2338) */

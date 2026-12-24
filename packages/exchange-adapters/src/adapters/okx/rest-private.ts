@@ -829,6 +829,14 @@ export interface OkxPendingOrderRaw {
    */
   algoClOrdId?: string;
   /**
+   * Id of the algo order that placed this one ("策略委托单ID，策略订单触发时有值，
+   * 否则为\"\"" (set when triggered by an algo order, else ""),
+   * `trade-rest.md` 获取未成交订单列表). Present even when the algo has no
+   * `algoClOrdId` — a position stop set in the OKX app — and equal to the
+   * `algoId` the position-level TP/SL list reported for that leg
+   */
+  algoId?: string;
+  /**
    * Order category: normal / adl / full_liquidation / partial_liquidation /
    * delivery …
    */
@@ -890,6 +898,7 @@ export function mapPendingOrder(
           algoClientOrderId: stripBrokerPrefix(raw.algoClOrdId, brokerCode),
         }
       : {}),
+    ...(raw.algoId ? { algoOrderId: raw.algoId } : {}),
     ...(raw.category && OKX_ORDER_CATEGORY[raw.category]
       ? { kind: OKX_ORDER_CATEGORY[raw.category] as ExecKind }
       : {}),

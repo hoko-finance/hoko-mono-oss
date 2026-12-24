@@ -1,8 +1,9 @@
-import type {
-  ExchangeId,
-  PriceAlert,
-  PriceAlertEnv,
-  PriceAlertStatus,
+import {
+  type ExchangeId,
+  isPriceAlertEnded,
+  type PriceAlert,
+  type PriceAlertEnv,
+  type PriceAlertStatus,
 } from '@hoko/schemas';
 
 /**
@@ -87,6 +88,37 @@ export function groupAlerts(
       (x.env === y.env ? 0 : x.env === 'live' ? -1 : 1)
     );
   });
+}
+
+/** When an ended alert ended: its last firing, or its end time */
+export function alertEndedAt(a: PriceAlert): number {
+  if (a.status === 'expired' && a.end?.kind === 'at') return a.end.at;
+  return a.triggeredAt ?? a.lastTriggeredAt ?? a.createdAt;
+}
+
+/**
+ * The panel's two alert tabs: the ones still running (active, or paused and
+ * resumable) and the ones that are over (fired their last, or expired). In
+ * one list the ended ones, which nobody removes, bury the running ones: the
+ * chart's own contract comes first, so a contract with ten fired alerts
+ * pushed every other contract's active alert off the panel.
+ *
+ * Ended ones are a flat list, most recently ended first, not grouped by
+ * contract: what the user looks for there is "what just rang", and groups
+ * would bury that the same way.
+ */
+export function splitAlerts(alerts: readonly PriceAlert[]): {
+  running: PriceAlert[];
+  ended: PriceAlert[];
+} {
+  return {
+    running: alerts.filter((a) => !isPriceAlertEnded(a)),
+    ended: alerts
+      .filter(isPriceAlertEnded)
+      .sort(
+        (x, y) => alertEndedAt(y) - alertEndedAt(x) || x.id.localeCompare(y.id),
+      ),
+  };
 }
 
 export type AlertRowAction = 'pause' | 'resume' | 'rearm' | 'edit' | 'delete';

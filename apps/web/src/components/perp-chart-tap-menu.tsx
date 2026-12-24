@@ -9,9 +9,11 @@ import { TpslPnlRows } from './perp-chart-tpsl-pnl';
 
 const LABEL: Record<TapMenuItem, MessageKey> = {
   'close-all': 'perp-chart-menu-close-all',
+  'close-break-even': 'perp-close-all-break-even',
   reverse: 'perp-chart-menu-reverse',
   'add-tp': 'perp-chart-menu-add-tp',
   'add-sl': 'perp-chart-menu-add-sl',
+  'stop-break-even': 'perp-chart-menu-stop-break-even',
   'split-tp': 'perp-chart-menu-split-tp',
   'edit-tpsl': 'perp-chart-menu-edit-tpsl',
   'cancel-tpsl': 'perp-chart-menu-cancel-tpsl',
@@ -25,6 +27,7 @@ const LABEL: Record<TapMenuItem, MessageKey> = {
  */
 const DESTRUCTIVE: ReadonlySet<TapMenuItem> = new Set([
   'close-all',
+  'close-break-even',
   'cancel-tpsl',
   'cancel-plan',
 ]);
@@ -42,6 +45,7 @@ export function ChartTapMenu({
   level,
   info,
   tick,
+  blocked,
   onPick,
   onClose,
 }: {
@@ -55,6 +59,11 @@ export function ChartTapMenu({
    */
   info?: ReactNode;
   tick: string | undefined;
+  /**
+   * Items listed but not doable now, with why: greyed, and the reason is
+   * printed under the buttons (touch has no hover to ask a grey button)
+   */
+  blocked?: Partial<Record<TapMenuItem, string>>;
   onPick: (item: TapMenuItem) => void;
   onClose: () => void;
 }) {
@@ -83,9 +92,10 @@ export function ChartTapMenu({
               <button
                 key={it}
                 type='button'
+                disabled={blocked?.[it] !== undefined}
                 onClick={() => onPick(it)}
                 className={cn(
-                  'rounded-lg border py-2.5 font-semibold text-sm',
+                  'rounded-lg border py-2.5 font-semibold text-sm disabled:pointer-events-none disabled:opacity-50',
                   DESTRUCTIVE.has(it)
                     ? 'border-destructive/60 text-destructive hover:bg-destructive/10'
                     : 'border-input hover:bg-secondary/60',
@@ -101,6 +111,19 @@ export function ChartTapMenu({
             ))}
           </div>
         ) : null}
+        {items.map((it) =>
+          blocked?.[it] === undefined ? null : (
+            <div
+              key={it}
+              className='text-[11px] text-muted-foreground leading-snug'
+            >
+              {t('perp-chart-menu-blocked', {
+                v0: t(LABEL[it]),
+                v1: blocked[it],
+              })}
+            </div>
+          ),
+        )}
       </div>
     </ModalSheet>
   );

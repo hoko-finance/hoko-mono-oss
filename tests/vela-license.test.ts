@@ -1,5 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
 /**
@@ -25,7 +35,9 @@ import { join, relative } from 'node:path';
  *    (live / demo) the order goes to.
  * 4. **Pinned version** (no `^` / `~`): the project is young and NOTICE terms
  *    may change between versions, so upgrades need a manual re-check — with a
- *    pinned version, an upgrade is always an explicit PR.
+ *    pinned version, an upgrade is always an explicit PR. Every workspace that
+ *    depends on it (the web; the private repo's local screener, #2455) pins
+ *    the **same** version: one LICENSE / NOTICE check covers them all.
  * 5. **Attribution must not simply be turned off**: NOTICE requires visible
  *    Vela attribution on every page showing a chart. Turning off the built-in
  *    watermark (`renderer.set('attribution', false)` etc.) is allowed only if
@@ -48,11 +60,23 @@ const SKIP_DIRS = new Set([
   'dev-dist',
   '.git',
   '.turbo',
-  // Static assets aren't source (in the private repo the whole TradingView
-  // library lives under here too; scanning it is pure waste)
-  'public',
   'drizzle',
 ]);
+
+/**
+ * Static assets aren't source (in the private repo the whole TradingView
+ * library lives under apps/web/public; scanning it is pure waste) — except a
+ * `public/` that is a page's source: an index.html with .ts beside it, which
+ * Bun's HTML import bundles (the private repo's screener draws Vela charts
+ * from there, #2455). Skipping it would leave that code unchecked.
+ */
+function isPageSource(dir: string): boolean {
+  const names = readdirSync(dir);
+  return (
+    names.includes('index.html') &&
+    names.some((n) => /\.tsx?$/.test(n) && !n.endsWith('.d.ts'))
+  );
+}
 const CODE_EXT = /\.(?:[cm]?[jt]sx?|css|html)$/;
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -60,8 +84,9 @@ function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     if (SKIP_DIRS.has(name)) continue;
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p, out);
-    else out.push(p);
+    if (statSync(p).isDirectory()) {
+      if (name !== 'public' || isPageSource(p)) walk(p, out);
+    } else out.push(p);
   }
   return out;
 }
@@ -150,6 +175,25 @@ function attributionViolation(src: string, file: string): string | undefined {
 }
 
 describe('the check itself (validated against constructed source, so a broken scan cannot stay green forever)', () => {
+  test('a public/ of static assets is skipped, a page-source public/ (index.html + .ts) is scanned', () => {
+    const root = mkdtempSync(join(tmpdir(), 'vela-license-'));
+    try {
+      const assets = join(root, 'assets');
+      mkdirSync(assets);
+      writeFileSync(join(assets, 'index.html'), '');
+      writeFileSync(join(assets, 'lib.d.ts'), '');
+      writeFileSync(join(assets, 'boot.js'), '');
+      expect(isPageSource(assets)).toBe(false);
+      const page = join(root, 'page');
+      mkdirSync(page);
+      writeFileSync(join(page, 'index.html'), '');
+      writeFileSync(join(page, 'chart.ts'), '');
+      expect(isPageSource(page)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test('importing vela-pinets fails, in cloud/ too', () => {
     const src = `import { PineTS } from '@luxalgo/vela-pinets';`;
     expect(importViolations(src, 'apps/web/src/lib/x.ts')).toHaveLength(1);
@@ -278,13 +322,13 @@ describe('actual code in the repo', () => {
     expect(bad).toEqual([]);
   });
 
-  test('package.json: no banned packages as dependencies, @luxalgo/vela pinned to an exact version', () => {
+  test('package.json: no banned packages as dependencies, @luxalgo/vela pinned to one exact version everywhere', () => {
     const manifests = [
       'package.json',
       ...files.filter((f) => f.endsWith('/package.json')),
     ];
     const bad: string[] = [];
-    let velaSeen = 0;
+    const velaPins = new Set<string>();
     for (const f of manifests) {
       const pkg = JSON.parse(readFileSync(join(REPO, f), 'utf8')) as Record<
         string,
@@ -301,7 +345,7 @@ describe('actual code in the repo', () => {
           const why = luxalgoViolation(name, f);
           if (why) bad.push(`${f} ${field}.${name} — ${why}`);
           if (name === '@luxalgo/vela') {
-            velaSeen++;
+            velaPins.add(range);
             if (!/^\d+\.\d+\.\d+$/.test(range)) {
               bad.push(
                 `${f} ${field}.@luxalgo/vela = "${range}"：要锁精确版本（升级须重新核对 LICENSE / NOTICE）`,
@@ -312,7 +356,8 @@ describe('actual code in the repo', () => {
       }
     }
     expect(bad).toEqual([]);
-    expect(velaSeen).toBe(1);
+    // at least the web's; more than one version = two NOTICEs to check
+    expect([...velaPins]).toHaveLength(1);
   });
 
   test('no vela-pinets in the lockfile (guards against it coming in transitively)', () => {

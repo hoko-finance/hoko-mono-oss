@@ -558,6 +558,22 @@ describe.if(DB_UP)('unified activity feed: conditional orders', () => {
     expect(r.truncated).toBeUndefined();
   });
 
+  test('a plan a sync round just found gone from the exchange is left out before the mirror rebuild (spent-plan-overlay)', async () => {
+    const overlay = await import('../apps/api/src/lib/spent-plan-overlay');
+    try {
+      overlay.hideSpentPlans(ACC_LIVE, ['plan-1']);
+      const r = await lib.listActivityTriggerOrders(USER, {});
+      expect(r.exchangeSide).toEqual([]);
+      // Another account's id doesn't hide it
+      overlay.resetSpentPlanOverlay();
+      overlay.hideSpentPlans(ACC_GONE, ['plan-1']);
+      const again = await lib.listActivityTriggerOrders(USER, {});
+      expect(again.exchangeSide.map((o) => o.planOrderId)).toEqual(['plan-1']);
+    } finally {
+      overlay.resetSpentPlanOverlay();
+    }
+  });
+
   test('filtering by category: options keep only the platform-side one; the exchange-side block is skipped entirely', async () => {
     const r = await lib.listActivityTriggerOrders(USER, {
       marketType: 'option',

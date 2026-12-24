@@ -1,0 +1,2 @@
+CREATE INDEX "position_lot_closes_close_fill_idx" ON "hoko"."position_lot_closes" USING btree ("close_fill_id") WHERE "hoko"."position_lot_closes"."close_fill_id" is not null;--> statement-breakpoint
+CREATE INDEX "position_lots_open_fill_idx" ON "hoko"."position_lots" USING btree ("open_fill_id") WHERE "hoko"."position_lots"."open_fill_id" is not null;

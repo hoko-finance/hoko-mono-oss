@@ -175,6 +175,14 @@ function mount(initial: readonly PerpPanelPosition[]) {
     clickClose: () => act(() => actions?.lineActions.close?.(ENTRY_KEY)),
     clickReverse: () =>
       act(() => actions?.lineActions.button?.(ENTRY_KEY, 'reverse')),
+    /** The touch tap menu's "保本全平" (Close all at break-even) */
+    tapBreakEven: () =>
+      act(() =>
+        actions?.lineActions.button?.(
+          `entry:65000:${initial[0]?.side}:cross`,
+          'break-even',
+        ),
+      ),
     /** The confirm dialog is portaled to body; null when there's none */
     confirmButton: (label: string) =>
       within(document.body).queryByRole('button', { name: label }),
@@ -336,6 +344,50 @@ describe('break-even close-all from the chart confirm dialog', () => {
     await ui.clickClose();
     const be = ui.confirmButton(t('perp-close-all-break-even'));
     expect((be as HTMLButtonElement | null)?.disabled).toBe(true);
+    ui.unmount();
+  });
+});
+
+/**
+ * "保本全平" picked straight from the touch tap menu: its own confirm dialog,
+ * without the market close button
+ */
+describe('break-even close-all from the touch tap menu', () => {
+  test('confirms even with the "市价全平" confirmation off, then sends the break-even limit', async () => {
+    // The top-level beforeEach turned the close-all confirmation off
+    const ui = mount([position('0.01', 'short', '65500.43')]);
+    await ui.tapBreakEven();
+    await flush();
+    expect(closes.length).toBe(0);
+    expect(ui.confirmButton(t('perp-close-all-market'))).toBeNull();
+    expect(
+      within(document.body).queryByText(
+        t('perp-close-whole-position-break-even'),
+      ),
+    ).not.toBeNull();
+    // Short in loss (mark 66000 above break-even): it rests, and says so
+    expect(
+      within(document.body).queryByText(
+        t('perp-close-all-break-even-rest', { v0: '65,500.4' }),
+      ),
+    ).not.toBeNull();
+
+    const be = ui.confirmButton(t('perp-close-all-break-even'));
+    await act(() => {
+      if (be) fireEvent.click(be);
+    });
+    await flush();
+    expect(closes.length).toBe(1);
+    const body = closes[0]?.body as Record<string, unknown>;
+    expect(body.execution).toBe('limit');
+    // A short buys back: rounded down to the tick
+    expect(body.price).toBe('65500.4');
+    expect(body.positionSide).toBe('short');
+    expect(body.quantity).toBeUndefined();
+
+    closes[0]?.settle(200, FILLED);
+    await flush();
+    expect(ui.confirmButton(t('perp-close-all-break-even'))).toBeNull();
     ui.unmount();
   });
 });

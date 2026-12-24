@@ -31,6 +31,7 @@
  */
 
 import { floorToStep } from './grid';
+import type { StopPct } from './perp-loss-sizing';
 import { type PerpQtyUnit, toPerpBaseQty } from './perp-qty-unit';
 
 /** Leverage multiple per side (equal for most accounts) */
@@ -61,10 +62,10 @@ export interface PerpOrderQtyParams {
   /** Decimal places of lotSize (fixed-point digits for floorToStep) */
   qtyDp: number;
   /**
-   * The trade settings' stop percent, for the "亏损额" (loss) basis only
+   * The trade settings' stop distance (percent or ATR), for the "亏损额" (loss) basis only
    * (#1972); like cost it is leverage-dependent, so it converts per side too
    */
-  stopPct?: number;
+  stopPct?: StopPct;
   /** The "亏损额" (loss) basis only (#2226): see PerpQtyUnitContext.feeRate */
   feeRate?: number;
   /**

@@ -3,6 +3,7 @@ import {
   FILL_SYNC_HIDE_MS,
   fillSyncHidden,
   ordersFilledAwaitingSync,
+  plansTriggeredAwaitingSync,
 } from './order-fill-sync';
 
 const oid = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
@@ -89,6 +90,41 @@ describe('ordersFilledAwaitingSync', () => {
         [order(1, { ...legs, status: 'partiallyFilled' })],
         positions,
       ).size,
+    ).toBe(0);
+  });
+});
+
+describe('plansTriggeredAwaitingSync', () => {
+  const plan = (id: string, conditionalIds: (string | undefined)[] = []) => ({
+    planOrderId: id,
+    ...(conditionalIds.length > 0
+      ? {
+          tpsl: {
+            attached: conditionalIds.map((conditionalId) =>
+              conditionalId === undefined ? {} : { conditionalId },
+            ),
+          },
+        }
+      : {}),
+  });
+
+  test('a platform leg of the plan on duty on a position = triggered, list not caught up', () => {
+    const plans = [plan('bg-1', [cid(1), cid(2)]), plan('bg-2', [cid(3)])];
+    const positions = [{ platformTpsl: [{ conditionalId: cid(2) }] }];
+    expect([...plansTriggeredAwaitingSync(plans, positions)]).toEqual(['bg-1']);
+  });
+
+  test('no trace: native legs (no conditionalId), no TP/SL, or legs still awaiting = nothing hidden', () => {
+    const plans = [
+      plan('okx-1', [undefined]),
+      plan('bg-3'),
+      plan('bg-4', [cid(4)]),
+    ];
+    expect(plansTriggeredAwaitingSync(plans, [{}]).size).toBe(0);
+    expect(
+      plansTriggeredAwaitingSync(plans, [
+        { platformTpsl: [{ conditionalId: cid(9) }] },
+      ]).size,
     ).toBe(0);
   });
 });

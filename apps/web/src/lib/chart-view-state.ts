@@ -1,7 +1,8 @@
 /**
  * Chart view state remembered on this device (#1763): whether the indicator
  * legend is folded, whether the perp page's chart is expanded, which split
- * cell and which pane inside a chart are maximized.
+ * cell and which pane inside a chart are maximized, and the heights the
+ * user dragged the panes and the orders / positions window to.
  *
  * Device-local on purpose, in localStorage — **not** `chart-states` on the
  * server (`layout:v1` and friends follow the account across devices). These
@@ -21,13 +22,15 @@ const LEGEND_KEY = 'hoko-vela-legend-folded:v1';
 const PANE_KEY = 'hoko-vela-pane-maximized:v1';
 const CELL_KEY = 'hoko-vela-cell-maximized:v1';
 const EXPANDED_KEY = 'hoko-chart-expanded:v1';
+const HEIGHTS_KEY = 'hoko-vela-pane-heights:v1';
+const ACTIVITY_HEIGHT_KEY = 'hoko-chart-activity-height:v1';
 
 /**
- * Caps the per-cell maps: cell ids come from `layout:v1` (`main`, `c<N>`)
- * and a few chart kinds, so a real map holds a dozen entries; the cap only
- * stops an odd id scheme from growing the value forever
+ * Caps the per-cell maps: a handful of cells per chart kind, and up to six
+ * for each of the Markets page's twenty layouts. Deleted layouts leave
+ * theirs behind, so the cap is what stops the value growing forever
  */
-const MAX_ENTRIES = 50;
+const MAX_ENTRIES = 200;
 
 /** The storage surface used here (`window.localStorage`; a fake in tests) */
 export interface ViewStorage {
@@ -105,9 +108,14 @@ function writeMapEntry(
 /**
  * Which chart a cell belongs to: the perp page's and the option page's
  * charts both have a cell called `main`, and they are different charts;
- * the Markets page's windows are `m1`…`m6`
+ * the Markets page's windows are `m1`…`m6`, in every one of its layouts
  */
-export type ChartScope = 'perp' | 'option' | 'markets';
+export type ChartScope = 'perp' | 'option' | MarketsScope;
+
+/** One of the Markets page's layouts (#2488); bare = the default one */
+export type MarketsScope = 'markets' | `markets:${string}`;
+export const marketsScope = (layoutId: string | null): MarketsScope =>
+  layoutId === null ? 'markets' : `markets:${layoutId}`;
 
 /** The per-cell map key */
 export function cellViewKey(scope: ChartScope, cellId: string): string {
@@ -152,11 +160,62 @@ export function writeMaximizedPane(
 }
 
 /**
+ * The pane heights the user dragged in a cell's chart (lib/vela/pane-heights.ts):
+ * the price pane's weight and each sub-pane's, a sub-pane named by its first
+ * native indicator's type (in top-to-bottom order, so two RSIs pair by
+ * occurrence). Weights are Vela's relative `heightWeight`s
+ */
+export interface SavedPaneHeights {
+  price?: number;
+  studies: Array<[type: string, weight: number]>;
+}
+
+/** Room for every sub-pane a chart can hold (the ledger keeps 32 indicators) */
+const MAX_PANE_HEIGHTS = 32;
+
+const isWeight = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1000;
+
+/** A cell's saved pane heights; null = never dragged here (or malformed) */
+export function readPaneHeights(
+  key: string,
+  store = defaultStorage(),
+): SavedPaneHeights | null {
+  const v = readMap(HEIGHTS_KEY, store)[key];
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const { price, studies } = v as { price?: unknown; studies?: unknown };
+  if (!Array.isArray(studies)) return null;
+  const out: SavedPaneHeights = { studies: [] };
+  if (isWeight(price)) out.price = price;
+  for (const e of studies.slice(0, MAX_PANE_HEIGHTS)) {
+    if (!Array.isArray(e)) continue;
+    const [type, weight] = e as unknown[];
+    if (
+      typeof type === 'string' &&
+      type &&
+      type.length <= 64 &&
+      isWeight(weight)
+    )
+      out.studies.push([type, weight]);
+  }
+  return out.price === undefined && out.studies.length === 0 ? null : out;
+}
+
+export function writePaneHeights(
+  key: string,
+  heights: SavedPaneHeights | null,
+  store = defaultStorage(),
+): void {
+  writeMapEntry(HEIGHTS_KEY, key, heights ?? undefined, store);
+}
+
+/**
  * Whose split grid: the perp chart's (`main`, `c<N>`) or the Markets page's
  * (`m1`…`m6`). Separate values — one page's maximized window isn't the
- * other's. The perp one keeps its original key
+ * other's, nor one Markets layout's another's. The perp one keeps its
+ * original key
  */
-export type GridScope = 'perp' | 'markets';
+export type GridScope = 'perp' | MarketsScope;
 const cellKeyOf = (scope: GridScope) =>
   scope === 'perp' ? CELL_KEY : `hoko-vela-cell-maximized:${scope}:v1`;
 
@@ -191,4 +250,20 @@ export function writeChartExpanded(
   store = defaultStorage(),
 ): void {
   writeRaw(EXPANDED_KEY, expanded ? '1' : null, store);
+}
+
+/**
+ * The height the orders / positions window over the expanded chart was
+ * dragged to (components/perp-activity-float.tsx); null = never
+ */
+export function readActivityHeight(store = defaultStorage()): number | null {
+  const v = Number(readRaw(ACTIVITY_HEIGHT_KEY, store));
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+export function writeActivityHeight(
+  height: number,
+  store = defaultStorage(),
+): void {
+  writeRaw(ACTIVITY_HEIGHT_KEY, String(Math.round(height)), store);
 }

@@ -68,6 +68,7 @@ import {
   useHideTopBarWhile,
   useTopBarAutoHideMode,
 } from '@/components/clothesline-nav';
+import { PerpActivityFloat } from '@/components/perp-activity-float';
 import { PerpChartPanel } from '@/components/perp-chart-panel';
 import { PerpChartSheet } from '@/components/perp-chart-sheet';
 import { PerpOrderPanel } from '@/components/perp-order-panel';
@@ -1240,6 +1241,16 @@ export function PerpsPage() {
    * button on the ticker bar
    */
   const [chartSheetOpen, setChartSheetOpen] = useState(false);
+  /**
+   * The orders / positions list floated over the expanded chart by the list
+   * button on the chart's drawing toolbar (lib/vela/activity-dock.ts). The
+   * flag outlives restoring the chart, so expanding again shows it as left;
+   * not remembered across a refresh
+   */
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [chartStage, setChartStage] = useState<HTMLElement | null>(null);
+  const [contentEl, setContentEl] = useState<HTMLDivElement | null>(null);
+  const activityShown = activityOpen && chartExpanded && chartStage !== null;
   useEffect(() => {
     if (!chartExpanded) return;
     const onKey = (e: KeyboardEvent) => {
@@ -1250,14 +1261,18 @@ export function PerpsPage() {
       // on the canvas; those it has nothing to cancel for are let through by
       // the chart component (esc-passthrough)
       if (e.key !== 'Escape') return;
-      if (escRestoresChart(e)) {
-        setChartExpanded(false);
-        writeChartExpanded(false);
+      if (!escRestoresChart(e)) return;
+      // One layer per press: the list over the chart first, then the chart
+      if (activityShown) {
+        setActivityOpen(false);
+        return;
       }
+      setChartExpanded(false);
+      writeChartExpanded(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [chartExpanded]);
+  }, [chartExpanded, activityShown]);
   /**
    * The price filled into the order panel by clicking the book. The
    * incrementing sequence number makes "clicking the same level repeatedly"
@@ -1719,8 +1734,10 @@ export function PerpsPage() {
       )}
 
       <div
+        ref={setContentEl}
         className={cn(
-          'mx-auto px-4 py-4 md:px-6 md:py-5',
+          // relative: the floated orders / positions list is placed in here
+          'relative mx-auto px-4 py-4 md:px-6 md:py-5',
           // Expanded chart: only 8px down to the status bar — the chart is
           // the whole page then, and the regular 20px (plus slack) read as
           // wasted space under it. The heights below assume this pb-2
@@ -1817,6 +1834,15 @@ export function PerpsPage() {
                   // limit order popover: it's on the chart, so it stays visible
                   // when expanded, no need to collapse first
                   limitOrders
+                  activity={{
+                    button: chartExpanded
+                      ? {
+                          open: activityShown,
+                          onToggle: () => setActivityOpen(!activityShown),
+                        }
+                      : undefined,
+                    onStage: setChartStage,
+                  }}
                 />
               </PlaybookDesktopHost>
             )}
@@ -1897,13 +1923,22 @@ export function PerpsPage() {
             above is gone and the chart fills the window, so the page should
             end there — a list one scroll away undoes the point of expanding.
             Browser tabs included since #1767; phones (no chart column) are
-            out as before. */}
-        <div className={cn('mt-3 lg:mt-4', tickerInChart && 'lg:hidden')}>
+            out as before.
+            The list button on the expanded chart's drawing toolbar floats
+            this same panel over the chart (PerpActivityFloat) */}
+        <PerpActivityFloat
+          stage={activityShown ? chartStage : null}
+          frame={contentEl}
+          className={cn('mt-3 lg:mt-4', tickerInChart && 'lg:hidden')}
+        >
           <PerpPositionsPanel
             onPickInstrument={pickInstrument}
             initialTab={carry?.panel}
+            onCloseFloat={
+              activityShown ? () => setActivityOpen(false) : undefined
+            }
           />
-        </div>
+        </PerpActivityFloat>
       </div>
 
       {/* A long page: by the time you scroll to the tables at the bottom, the

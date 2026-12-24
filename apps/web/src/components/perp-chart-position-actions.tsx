@@ -6,9 +6,10 @@ import { t } from '@/i18n';
 import { positionIdentity } from '@/lib/chart-overlays';
 import { needsConfirmNow } from '@/lib/confirm-prefs';
 import { useReversePerpPosition } from '@/lib/perp-orders';
+import type { LineActionCallbacks } from '@/lib/vela/chart-trading';
 import type { OrderLineDraw } from '@/lib/vela/order-layer';
-import type { LineActionCallbacks } from '@/lib/vela/perp-vela-chart';
 import {
+  BREAK_EVEN_BUTTON,
   decorateEntryLines,
   type PositionLinePhase,
   type PositionLineUi,
@@ -18,6 +19,7 @@ import {
   settlePositionLines,
 } from '@/lib/vela/position-lines';
 import {
+  type PositionConfirmMode,
   PositionMarketConfirm,
   reverseRequestOf,
   usePositionMarketClose,
@@ -34,7 +36,10 @@ import {
  * the "市价全平" (Market close all) toggle (`close-all`, the same setting as
  * position rows); when off, tapping closes immediately — still the same
  * mutation, just without the dialog; reverse always confirms (`reverse`
- * can't be turned off).
+ * can't be turned off). The tap menu's "保本全平" (Close all at break-even)
+ * always confirms too: the "市价全平" toggle doesn't cover it — whether it
+ * fills now or rests as a limit depends on the price at that moment, and the
+ * dialog is the only place that says which.
  *
  * Accepted ≠ effective: after confirming, the line shows "平仓中… / 反手中…"
  * (Closing… / Reversing…) until that position changes in the position list
@@ -89,7 +94,7 @@ export function useChartPositionActions({
    */
   const [confirming, setConfirming] = useState<{
     who: string;
-    mode: 'closeAll' | 'reverse';
+    mode: PositionConfirmMode;
     /**
      * This item's confirmation is turned off in settings (#1039): no dialog,
      * submit on mount
@@ -161,11 +166,11 @@ export function useChartPositionActions({
     [ui, hovered, canAct, tick, alwaysButtons],
   );
 
-  const open = (key: string, mode: 'closeAll' | 'reverse') => {
+  const open = (key: string, mode: PositionConfirmMode) => {
     const who = positionOfEntryKey(key);
     if (!who || !find(who) || ui.has(who)) return;
     // Read at the moment of the tap (in the callback, not during render);
-    // reverse always confirms
+    // reverse and break-even always confirm
     const direct = mode === 'closeAll' && !needsConfirmNow('close-all');
     setConfirming({ who, mode, direct });
   };
@@ -173,6 +178,7 @@ export function useChartPositionActions({
     close: (key) => open(key, 'closeAll'),
     button: (key, id) => {
       if (id === REVERSE_BUTTON) open(key, 'reverse');
+      else if (id === BREAK_EVEN_BUTTON) open(key, 'breakEven');
     },
     hover: (key) => setHovered(key?.startsWith('entry:') ? key : undefined),
   };
@@ -264,7 +270,7 @@ function ChartPositionConfirm({
   exchange: ExchangeId;
   simulated: boolean | undefined;
   tick: string | undefined;
-  mode: 'closeAll' | 'reverse';
+  mode: PositionConfirmMode;
   /**
    * Confirm-free (#1039): renders no confirm dialog, submits on mount, and
    * is unmounted by onClose after the request settles

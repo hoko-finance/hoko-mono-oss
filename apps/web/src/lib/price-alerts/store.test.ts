@@ -4,6 +4,7 @@ import { setupDom } from '../../test/dom';
 import { useFiringLogStore } from './log';
 import {
   applyFiredAlert,
+  clearEndedAlerts,
   createPriceAlert,
   loadPriceAlerts,
   pausePriceAlert,
@@ -185,6 +186,51 @@ describe('drawing alerts', () => {
     expect(restorePriceAlerts(removed)).toBe(0);
     await settle();
     expect(server.rows.get(a?.id ?? '')).toEqual(removed[0] as PriceAlert);
+  });
+});
+
+describe('clear ended', () => {
+  async function firedAlert(): Promise<PriceAlert> {
+    const a = createPriceAlert(newAlert(), T0);
+    if (!a) throw new Error('create');
+    await settle();
+    const fired: PriceAlert = { ...a, status: 'triggered', triggeredAt: T0 };
+    server.rows.set(a.id, fired);
+    applyFiredAlert(fired);
+    return fired;
+  }
+
+  test('one request for all of them; an undo puts them back as they were', async () => {
+    const one = await firedAlert();
+    const two = await firedAlert();
+    const active = createPriceAlert(newAlert(), T0);
+    const removed = clearEndedAlerts();
+    expect(removed.map((a) => a.id)).toEqual([one.id, two.id]);
+    expect(state().map((a) => a.id)).toEqual([active?.id ?? '']);
+    await settle();
+    expect(server.calls.filter((c) => c === 'clearEnded')).toHaveLength(1);
+    expect([...server.rows.keys()]).toEqual([active?.id ?? '']);
+
+    expect(restorePriceAlerts(removed)).toBe(2);
+    await settle();
+    expect(server.rows.get(one.id)).toEqual(one);
+  });
+
+  test('one re-enabled in another tab stays, and comes back on the page', async () => {
+    const a = await firedAlert();
+    server.rows.set(a.id, { ...a, status: 'active' });
+    clearEndedAlerts();
+    expect(state()).toHaveLength(0);
+    await settle();
+    await settle();
+    expect(state()).toMatchObject([{ id: a.id, status: 'active' }]);
+  });
+
+  test('nothing ended: nothing sent', async () => {
+    createPriceAlert(newAlert(), T0);
+    expect(clearEndedAlerts()).toEqual([]);
+    await settle();
+    expect(server.calls).not.toContain('clearEnded');
   });
 });
 

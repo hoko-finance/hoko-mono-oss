@@ -459,6 +459,29 @@ describe('perpOrderRequest.ttlMinutes (order TTL)', () => {
 });
 
 describe('perpPlanOrderRequest (plan order)', () => {
+  test('ttlMinutes: positive whole minutes up to the cap, never on reduce-only', () => {
+    const plan = {
+      exchange: 'okx',
+      symbol: 'BTC-USDT-PERP',
+      side: 'buy',
+      quantity: '0.1',
+      triggerPrice: '100',
+      triggerSource: 'mark',
+      execution: 'market',
+      marginMode: 'cross',
+    };
+    const ok = (v: object) =>
+      perpPlanOrderRequest.safeParse({ ...plan, ...v }).success;
+    expect(ok({ ttlMinutes: 15 })).toBe(true);
+    expect(ok({ ttlMinutes: PERP_MAX_TTL_MINUTES })).toBe(true);
+    for (const ttlMinutes of [0, -1, 1.5, PERP_MAX_TTL_MINUTES + 1, null]) {
+      expect(ok({ ttlMinutes })).toBe(false);
+    }
+    // Protection must not expire
+    expect(ok({ reduceOnly: true })).toBe(true);
+    expect(ok({ reduceOnly: true, ttlMinutes: 15 })).toBe(false);
+  });
+
   const base = {
     exchange: 'bitget',
     symbol: 'BTC-USDT-PERP',

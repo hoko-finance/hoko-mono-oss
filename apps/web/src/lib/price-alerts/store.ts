@@ -6,6 +6,7 @@ import {
   resumeAlert,
 } from '@hoko/price-alerts';
 import {
+  isPriceAlertEnded,
   type PriceAlert,
   type PriceAlertAnchor,
   type PriceAlertCreateRequest,
@@ -167,6 +168,8 @@ export interface PriceAlertsTransport {
   import(alerts: readonly PriceAlert[]): Promise<PriceAlertImportResult>;
   moveDrawing(req: PriceAlertDrawingAnchorsRequest): Promise<PriceAlert[]>;
   removeDrawing(req: PriceAlertDrawingRemoveRequest): Promise<PriceAlert[]>;
+  /** Deletes the ended ones among `ids`; the ids actually deleted */
+  clearEnded(ids: readonly string[]): Promise<string[]>;
   clearFirings(): Promise<void>;
 }
 
@@ -488,6 +491,31 @@ export function removePriceAlert(id: string): boolean {
   );
   if (ok) send(() => server().remove(id));
   return ok;
+}
+
+/**
+ * Deletes every ended (fired / expired) alert on the page's list. Returns
+ * the removed records, for the toast's undo (restorePriceAlerts). The server
+ * keeps one that is running again (re-enabled in another tab): the reload
+ * then brings it back here.
+ */
+export function clearEndedAlerts(): PriceAlert[] {
+  let removed: PriceAlert[] = [];
+  const ok = mutate((list) => {
+    removed = list.filter(isPriceAlertEnded);
+    return removed.length > 0
+      ? list.filter((a) => !isPriceAlertEnded(a))
+      : null;
+  });
+  if (!ok) return [];
+  const ids = removed.map((a) => a.id);
+  send(
+    () => server().clearEnded(ids),
+    (gone) => {
+      if (gone.length < ids.length) void refresh();
+    },
+  );
+  return removed;
 }
 
 function action(

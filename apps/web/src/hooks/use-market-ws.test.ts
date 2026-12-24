@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { AUTH_ENABLED } from '@/lib/auth';
 import { useMarketStore } from '@/stores/market';
 import { MarketWsClient } from './use-market-ws';
 
@@ -34,10 +35,21 @@ class FakeSocket {
     this.closed = true;
     this.readyState = 3;
   }
-  /** Opens and authenticates, as the server would */
+  /**
+   * Opens and authenticates, as the server would. The `auth ok` frame only
+   * when login is on: the server (api ws/hub.ts) sends it solely in answer
+   * to the client's `auth`, and with no Privy app id the client sends none —
+   * it is ready on open (local mode / dev fallback). `AUTH_ENABLED` follows
+   * `VITE_PRIVY_APP_ID`, which `bun test` picks up from the repo-root
+   * `.env`: the private repo has one, the `oss:export` output doesn't
+   * (#2452). An unconditional frame here flushed every channel twice on the
+   * no-login path
+   */
   ready() {
     this.onopen?.();
-    this.onmessage?.({ data: JSON.stringify({ op: 'auth', ok: true }) });
+    if (AUTH_ENABLED) {
+      this.onmessage?.({ data: JSON.stringify({ op: 'auth', ok: true }) });
+    }
   }
   ops(op: string): string[] {
     return this.sent.filter((f) => f.op === op).map((f) => f.channel ?? '');
@@ -109,6 +121,7 @@ afterEach(() => {
   useMarketStore.setState({
     wsStatus: 'disconnected',
     wsConnectedAt: undefined,
+    wsQuota: undefined,
   });
 });
 
@@ -269,5 +282,77 @@ describe('reconnectNow (the native network came back, #2340)', () => {
     hiddenTimeout();
     ws.reconnectNow();
     expect(FakeSocket.sockets).toHaveLength(1);
+  });
+});
+
+describe('the account’s connection cap (#2497)', () => {
+  const quota = () => useMarketStore.getState().wsQuota;
+  const say = (socket: FakeSocket, frame: object) =>
+    socket.onmessage?.({ data: JSON.stringify(frame) });
+  const refuse = (socket: FakeSocket) => {
+    socket.onopen?.();
+    say(socket, { op: 'error', error: 'connection limit reached', max: 8 });
+    socket.onclose?.();
+  };
+  /** Fires the pending reconnect and returns how long it waited */
+  const reconnect = (): number => {
+    const [id, timer] = [...timers].at(-1) ?? [];
+    if (id === undefined || !timer) throw new Error('no reconnect pending');
+    timers.delete(id);
+    timer.fn();
+    return timer.delay;
+  };
+
+  test('the count follows the server, and is unknown once disconnected', () => {
+    const { ws, socket } = pageClient();
+    expect(quota()).toBeUndefined();
+    say(socket, { op: 'connections', count: 2, max: 8 });
+    say(socket, { op: 'connections', count: 3, max: 8 });
+    expect(quota()).toEqual({ full: false, count: 3, max: 8 });
+    socket.onclose?.();
+    expect(quota()).toBeUndefined();
+    ws.stop();
+  });
+
+  // It came back about every second before: opening resets the backoff
+  test('refused: says so across retries, which wait 15s or more; let in, it clears', () => {
+    const ws = new MarketWsClient();
+    ws.start();
+    for (let i = 0; i < 3; i++) {
+      const socket = FakeSocket.sockets.at(-1);
+      if (!socket) throw new Error('no socket');
+      refuse(socket);
+      expect(quota()).toEqual({ full: true, max: 8 });
+      const waited = reconnect();
+      expect(waited).toBeGreaterThanOrEqual(15_000);
+      expect(waited).toBeLessThanOrEqual(30_000);
+      expect(quota()?.full).toBe(true);
+    }
+    const last = FakeSocket.sockets.at(-1);
+    if (!last) throw new Error('no socket');
+    last.onopen?.();
+    say(last, { op: 'connections', count: 8, max: 8 });
+    expect(quota()).toEqual({ full: false, count: 8, max: 8 });
+    // An ordinary drop is back to the short backoff
+    last.onclose?.();
+    expect(reconnect()).toBeLessThanOrEqual(1_000);
+    ws.stop();
+  });
+
+  test('an api from before it: refused without a number, let in without a count', () => {
+    const ws = new MarketWsClient();
+    ws.start();
+    const [first] = FakeSocket.sockets;
+    if (!first) throw new Error('no socket');
+    first.onopen?.();
+    say(first, { op: 'error', error: 'connection limit reached' });
+    first.onclose?.();
+    expect(quota()).toEqual({ full: true, max: undefined });
+    reconnect();
+    const second = FakeSocket.sockets.at(-1);
+    second?.onopen?.();
+    if (second) say(second, { op: 'auth', ok: true });
+    expect(quota()).toBeUndefined();
+    ws.stop();
   });
 });

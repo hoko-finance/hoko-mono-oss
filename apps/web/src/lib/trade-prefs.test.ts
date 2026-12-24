@@ -169,6 +169,10 @@ describe('draftRisk: chart draft order stop-loss & sizing preset (#1818)', () =>
       costPct: 50,
       rewardRisk: 2,
       includeFees: false,
+      stopBasis: 'costPct',
+      atrMult: 1.5,
+      atrLength: 14,
+      atrInterval: '1H',
     });
     expect(draftRiskOf({ draftRisk: {} })).toEqual(
       draftRiskOf(EMPTY_TRADE_PREFS),
@@ -185,6 +189,10 @@ describe('draftRisk: chart draft order stop-loss & sizing preset (#1818)', () =>
       costPct: 50,
       rewardRisk: 1.5,
       includeFees: false,
+      stopBasis: 'costPct',
+      atrMult: 1.5,
+      atrLength: 14,
+      atrInterval: '1H',
     });
   });
 
@@ -199,6 +207,10 @@ describe('draftRisk: chart draft order stop-loss & sizing preset (#1818)', () =>
       costPct: 30,
       rewardRisk: 2,
       includeFees: false,
+      stopBasis: 'costPct',
+      atrMult: 1.5,
+      atrLength: 14,
+      atrInterval: '1H',
     });
     // The document as stored (and synced): untouched fields stay missing
     const stored: TradePrefsDoc = {

@@ -67,13 +67,18 @@ import {
 import { bindEntryLabel, exchangeName } from '@/lib/exchanges';
 import { LEGAL_URLS } from '@/lib/legal';
 import { LoadErrorProvider } from '@/lib/load-errors';
-import { MARKETS_PATH, useMarketsNavShown } from '@/lib/markets/nav';
+import {
+  MARKETS_PATH,
+  useMarketsNavShown,
+  useSoloMarkets,
+} from '@/lib/markets/nav';
 import { useUnreadNotificationCount } from '@/lib/notification-feed';
 import {
   releasePushOnLogout,
   useSyncNotificationPreferences,
 } from '@/lib/notifications';
 import { CAN_SWITCH_TRADE_MODE } from '@/lib/paper-mode';
+import { ignorePasswordManagers } from '@/lib/password-managers';
 import { setSoundFailureReporter, useSoundUnlock } from '@/lib/sounds';
 import {
   identifyUser,
@@ -996,6 +1001,22 @@ function StandaloneRoutes({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * In a window without the top bar (`useSoloMarkets`): gives the page its
+ * height, the way the hidden bar does (index.css `--desktop-topbar-h`). The
+ * bar itself isn't rendered, so nothing drops down from the edge either. The
+ * status bar stays: it is what tells whether the prices are live, and on
+ * paper, with the banner gone too, that this is paper
+ */
+function NoTopBar() {
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute('data-topbar-hidden', '');
+    return () => root.removeAttribute('data-topbar-hidden');
+  }, []);
+  return null;
+}
+
 function Layout({ children }: { children: React.ReactNode }) {
   useMarketWs();
   // Mounted here, not just on the notification settings panel: preferences
@@ -1005,15 +1026,18 @@ function Layout({ children }: { children: React.ReactNode }) {
   // (see the comments on useSyncNotificationPreferences). It actually sends
   // only once per session; repeated mounts don't stack.
   useSyncNotificationPreferences();
+  // Mounted only while signed in: the login page's email is theirs to fill
+  useEffect(() => ignorePasswordManagers(), []);
   // Applying the theme to the DOM moved up to App (the login page is outside
   // Layout, see useApplyTheme)
   const theme = useUiStore((s) => s.theme);
   const isMobile = useIsMobile();
   const toastPosition = isMobile ? 'top-center' : 'top-right';
   const appToasts = useRef<HTMLDivElement>(null);
+  const solo = useSoloMarkets();
   return (
     <div className='min-h-dvh'>
-      <TopBar />
+      {solo ? <NoTopBar /> : <TopBar />}
       {/* Spacer for the mobile bottom tab bar: bar height (including the Home
           indicator area) plus a little breathing room. --tabbar-h is defined
           in index.css and shared by several placements; don't hard-code a

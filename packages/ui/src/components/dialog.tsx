@@ -49,12 +49,15 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  container,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
+  /** Where to portal; also what lets happy-dom tests see it (see PopoverContent) */
+  container?: React.ComponentProps<typeof DialogPrimitive.Portal>['container'];
 }) {
   return (
-    <DialogPortal data-slot='dialog-portal'>
+    <DialogPortal data-slot='dialog-portal' container={container}>
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot='dialog-content'

@@ -40,11 +40,11 @@ import {
 import { breakevenOnOf, ladderOnOf } from '@/lib/perp-protection-set';
 import { fmtPrice } from '@/lib/price-format';
 import { truncFixed } from '@/lib/truncate';
-import type { LabelAnchor } from '@/lib/vela/perp-vela-chart';
+import type { LabelAnchor } from '@/lib/vela/chart-trading';
 import { planOfLineKey } from '@/lib/vela/plan-lines';
 import { positionOfEntryKey } from '@/lib/vela/position-lines';
 import { RealizedPnlHintBody, realizedPnlBreakdown } from './realized-pnl';
-import { TtlRemaining } from './ttl-remaining';
+import { planTtl, TtlRemaining } from './ttl-remaining';
 
 /**
  * Info cards on the basic chart's entry line and resting-order lines: the
@@ -223,7 +223,11 @@ export function PositionInfoRows({
           </span>
         </Row>
       ) : null}
-      {p.sl === 0 ? (
+      {p.sl === 0 && p.backstop ? (
+        <div className='text-muted-foreground'>
+          {t('perp-chart-info-no-sl-backstop')}
+        </div>
+      ) : p.sl === 0 ? (
         <div
           role='alert'
           className='rounded-sm bg-destructive/10 px-1.5 py-1 font-medium text-destructive'
@@ -454,12 +458,14 @@ export function PlanInfoRows({
   quote,
   tick,
   base,
+  ttl,
 }: {
   info: PlanOrderInfo;
   exchange: string;
   quote: string;
   tick: string | undefined;
   base: string;
+  ttl?: ReturnType<typeof planTtl>;
 }) {
   const mode =
     info.marginMode === undefined
@@ -478,6 +484,11 @@ export function PlanInfoRows({
           <span className='ml-1.5 text-warning'>· {t('misc-paused')}</span>
         ) : null}
       </div>
+      {ttl ? (
+        <Row label={t('perp-chart-info-auto-cancel')}>
+          <TtlRemaining {...ttl} />
+        </Row>
+      ) : null}
       <Row label={t('perp-chart-info-trigger')}>
         {fmtPrice(info.trigger, tick)} · {sourceText(info.source)}
       </Row>
@@ -695,6 +706,7 @@ export function useChartPlanInfo({
         quote={parsePerpSymbol(p.symbol).quote}
         tick={tick}
         base={base}
+        ttl={planTtl(p)}
       />
     );
   };

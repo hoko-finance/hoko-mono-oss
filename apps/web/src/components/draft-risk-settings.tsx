@@ -1,6 +1,15 @@
 import {
   DRAFT_RISK_ACCOUNT_BALANCE_DEFAULT,
   DRAFT_RISK_ACCOUNT_BALANCE_MAX,
+  DRAFT_RISK_ATR_INTERVAL_DEFAULT,
+  DRAFT_RISK_ATR_INTERVALS,
+  DRAFT_RISK_ATR_LENGTH_DEFAULT,
+  DRAFT_RISK_ATR_LENGTH_MAX,
+  DRAFT_RISK_ATR_LENGTH_MIN,
+  DRAFT_RISK_ATR_MULT_DECIMALS,
+  DRAFT_RISK_ATR_MULT_DEFAULT,
+  DRAFT_RISK_ATR_MULT_MAX,
+  DRAFT_RISK_ATR_MULT_MIN,
   DRAFT_RISK_COST_PCT_DEFAULT,
   DRAFT_RISK_COST_PCT_MAX,
   DRAFT_RISK_COST_PCT_MIN,
@@ -13,18 +22,35 @@ import {
   DRAFT_RISK_RISK_PCT_DECIMALS,
   DRAFT_RISK_RISK_PCT_DEFAULT,
   DRAFT_RISK_RISK_PCT_MAX,
+  DRAFT_RISK_STOP_BASES,
+  type DraftRiskAtrInterval,
   type DraftRiskLossFill,
   type DraftRiskMode,
+  type DraftRiskStopBasis,
 } from '@hoko/schemas';
-import { cn, Switch, ToggleGroup, ToggleGroupItem } from '@hoko/ui';
+import {
+  cn,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Switch,
+  ToggleGroup,
+  ToggleGroupItem,
+} from '@hoko/ui';
 import { useEffect, useState } from 'react';
 import { SettingLabel } from '@/components/setting-label';
 import { type MessageKey, t } from '@/i18n';
+import { useStopPct } from '@/lib/atr-stop';
 import { fmtCcyAmount } from '@/lib/perp-format';
+import { atrUnreadyText } from '@/lib/perp-loss-sizing';
 import { usePerpAccount, usePerpExchange } from '@/lib/perp-orders';
 import {
   lossAmountFromBalance,
   parseDraftRiskAccountBalance,
+  parseDraftRiskAtrLength,
+  parseDraftRiskAtrMult,
   parseDraftRiskCostPct,
   parseDraftRiskLossAmount,
   parseDraftRiskRewardRisk,
@@ -37,11 +63,17 @@ import {
   useLossFill,
 } from '@/lib/trade-prefs';
 import { truncFixed } from '@/lib/truncate';
+import { useQuickTradeForm } from '@/lib/vela/quick-trade-bridge';
 
 const MODE_LABEL = {
   amount: 'perp-trade-settings-draft-risk-mode-amount',
-  costPct: 'perp-trade-settings-draft-risk-mode-stop-pct',
+  costPct: 'perp-trade-settings-draft-risk-mode-stop-distance',
 } as const satisfies Record<DraftRiskMode, MessageKey>;
+
+const BASIS_LABEL = {
+  costPct: 'perp-trade-settings-draft-risk-stop-basis-margin',
+  atr: 'perp-trade-settings-draft-risk-stop-basis-atr',
+} as const satisfies Record<DraftRiskStopBasis, MessageKey>;
 
 const FILL_LABEL = {
   actual: 'perp-trade-settings-draft-risk-loss-fill-actual',
@@ -61,10 +93,11 @@ const FILL_LABEL = {
  * them whether or not the draft-line switch is on and in either mode:
  * - stop % (#1972): where its stop sits. Renamed from 成本百分比 (Cost %),
  *   which collided with the 成本 (Cost) size unit; the stored field is still
- *   `costPct`;
+ *   `costPct`. Since #2514 the distance can be set by ATR instead; only the
+ *   picked basis's rows show, the other's values stay stored;
  * - reward:risk (#1974, user 2026-12-04: "盈亏比一行常可编辑"): every
  *   loss-unit order carries a TP at the stop distance × it — the panel's
- *   "修改止损百分比与盈亏比" link lands here;
+ *   "修改止损距离与盈亏比" link lands here;
  * - loss amount (#1974): the loss unit's default (an empty size box is
  *   filled with it, and the size box's tooltip says to change it here).
  *   The issue only re-worded this row; it is made editable at all times too,
@@ -134,26 +167,56 @@ export function DraftRiskSettings({ id }: { id: string }) {
           onCheckedChange={(on) => updateDraftRisk({ includeFees: on })}
         />
       </div>
-      <NumberSettingRow
-        id={`${id}-stop`}
-        label={t('perp-trade-settings-draft-risk-mode-stop-pct')}
-        help={t('perp-trade-settings-draft-risk-stop-pct-hint-v0-v1', {
-          v0: `${DRAFT_RISK_COST_PCT_DEFAULT}%`,
-          v1: `${DRAFT_RISK_COST_PCT_MAX}%`,
-        })}
-        unit='%'
-        value={risk.costPct}
-        parse={parseDraftRiskCostPct}
-        invalidText={() =>
-          t('perp-trade-settings-draft-risk-stop-pct-invalid-v0-v1', {
-            v0: DRAFT_RISK_COST_PCT_MIN,
-            v1: DRAFT_RISK_COST_PCT_MAX,
-          })
-        }
-        onCommit={(v) => updateDraftRisk({ costPct: v })}
-        disabled={false}
-        note={t('perp-trade-settings-draft-risk-stop-pct-note')}
-      />
+      <div className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3'>
+        <SettingLabel
+          htmlFor={`${id}-basis`}
+          label={t('perp-trade-settings-draft-risk-mode-stop-distance')}
+          help={t('perp-trade-settings-draft-risk-stop-basis-hint')}
+        />
+        <ToggleGroup
+          id={`${id}-basis`}
+          type='single'
+          variant='outline'
+          size='sm'
+          value={risk.stopBasis}
+          // As the mode: one is always selected
+          onValueChange={(v) => {
+            if (v === 'costPct' || v === 'atr')
+              updateDraftRisk({ stopBasis: v });
+          }}
+          aria-label={t('perp-trade-settings-draft-risk-mode-stop-distance')}
+        >
+          {DRAFT_RISK_STOP_BASES.map((b) => (
+            <ToggleGroupItem key={b} value={b} className='text-xs'>
+              {t(BASIS_LABEL[b])}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
+      {risk.stopBasis === 'atr' ? (
+        <AtrRows id={id} />
+      ) : (
+        <NumberSettingRow
+          id={`${id}-stop`}
+          label={t('perp-trade-settings-draft-risk-mode-stop-pct')}
+          help={t('perp-trade-settings-draft-risk-stop-pct-hint-v0-v1', {
+            v0: `${DRAFT_RISK_COST_PCT_DEFAULT}%`,
+            v1: `${DRAFT_RISK_COST_PCT_MAX}%`,
+          })}
+          unit='%'
+          value={risk.costPct}
+          parse={parseDraftRiskCostPct}
+          invalidText={() =>
+            t('perp-trade-settings-draft-risk-stop-pct-invalid-v0-v1', {
+              v0: DRAFT_RISK_COST_PCT_MIN,
+              v1: DRAFT_RISK_COST_PCT_MAX,
+            })
+          }
+          onCommit={(v) => updateDraftRisk({ costPct: v })}
+          disabled={false}
+          note={t('perp-trade-settings-draft-risk-stop-pct-note')}
+        />
+      )}
       <NumberSettingRow
         id={`${id}-rr`}
         label={t('perp-trade-settings-draft-risk-reward-risk')}
@@ -174,6 +237,111 @@ export function DraftRiskSettings({ id }: { id: string }) {
         disabled={false}
       />
     </>
+  );
+}
+
+/** The ATR stop's multiple, length and interval (#2514), and what they give now */
+function AtrRows({ id }: { id: string }) {
+  const { atrMult, atrLength, atrInterval } = useDraftRisk();
+  return (
+    <>
+      <NumberSettingRow
+        id={`${id}-atr-mult`}
+        label={t('perp-trade-settings-draft-risk-atr-mult')}
+        help={t('perp-trade-settings-draft-risk-atr-mult-hint-v0', {
+          v0: DRAFT_RISK_ATR_MULT_DEFAULT,
+        })}
+        unit='×'
+        value={atrMult}
+        parse={parseDraftRiskAtrMult}
+        invalidText={() =>
+          t('perp-trade-settings-draft-risk-atr-mult-invalid-v0-v1-v2', {
+            v0: DRAFT_RISK_ATR_MULT_MIN,
+            v1: DRAFT_RISK_ATR_MULT_MAX,
+            v2: DRAFT_RISK_ATR_MULT_DECIMALS,
+          })
+        }
+        onCommit={(v) => updateDraftRisk({ atrMult: v })}
+        disabled={false}
+      />
+      <NumberSettingRow
+        id={`${id}-atr-length`}
+        label={t('perp-trade-settings-draft-risk-atr-length')}
+        help={t('perp-trade-settings-draft-risk-atr-length-hint-v0', {
+          v0: DRAFT_RISK_ATR_LENGTH_DEFAULT,
+        })}
+        unit={t('perp-trade-settings-draft-risk-atr-length-unit')}
+        value={atrLength}
+        parse={parseDraftRiskAtrLength}
+        invalidText={() =>
+          t('perp-trade-settings-draft-risk-atr-length-invalid-v0-v1', {
+            v0: DRAFT_RISK_ATR_LENGTH_MIN,
+            v1: DRAFT_RISK_ATR_LENGTH_MAX,
+          })
+        }
+        onCommit={(v) => updateDraftRisk({ atrLength: v })}
+        disabled={false}
+      />
+      <div className='flex flex-col gap-1.5 py-3'>
+        <div className='flex items-center justify-between gap-4'>
+          <SettingLabel
+            htmlFor={`${id}-atr-interval`}
+            label={t('perp-trade-settings-draft-risk-atr-interval')}
+            help={t('perp-trade-settings-draft-risk-atr-interval-hint-v0', {
+              v0: DRAFT_RISK_ATR_INTERVAL_DEFAULT.toLowerCase(),
+            })}
+          />
+          <Select
+            value={atrInterval}
+            onValueChange={(v) =>
+              updateDraftRisk({ atrInterval: v as DraftRiskAtrInterval })
+            }
+          >
+            <SelectTrigger
+              id={`${id}-atr-interval`}
+              className='w-28 shrink-0 font-mono text-xs'
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align='end'>
+              {DRAFT_RISK_ATR_INTERVALS.map((i) => (
+                <SelectItem key={i} value={i} className='font-mono text-xs'>
+                  {i.toLowerCase()}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <AtrNow />
+      </div>
+    </>
+  );
+}
+
+/**
+ * What the ATR stop comes to on the contract in the order panel, at its
+ * leverage — or why orders would be refused. Nothing where no panel is
+ * mounted (the settings opened elsewhere): there's no contract to say it for
+ */
+function AtrNow() {
+  const form = useQuickTradeForm();
+  const stop = useStopPct(form?.exchange, form?.symbol ?? '');
+  if (!form || typeof stop === 'number') return null;
+  const { long, short } = form.leverage;
+  // Long and short may have their own (isolated, hedge mode): say both
+  const levs = long === short ? [long] : [long, short];
+  const move = stop.changePct ?? 0;
+  const why = atrUnreadyText(stop);
+  return (
+    <div className='text-[11px] text-muted-foreground'>
+      {why ??
+        t('perp-trade-settings-draft-risk-atr-now-v0-v1-v2-v3', {
+          v0: form.symbol,
+          v1: `${move.toFixed(2)}%`,
+          v2: levs.map((l) => `${(move * l).toFixed(0)}%`).join(' / '),
+          v3: levs.map((l) => `${l}x`).join(' / '),
+        })}
+    </div>
   );
 }
 

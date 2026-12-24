@@ -274,6 +274,45 @@ describe.skipIf(!DB_UP)('price alerts on the server (#2025)', () => {
     expect(back.added).toEqual([a.id]);
   });
 
+  test('clear ended: only the ids given, only the caller’s, only ended ones', async () => {
+    const ended = (
+      status: 'triggered' | 'expired',
+      over: Partial<PriceAlert> = {},
+    ) =>
+      priceAlert.parse({
+        ...create(),
+        status,
+        createdAt: T0,
+        ...(status === 'triggered'
+          ? { triggeredAt: T0 + 1, lastTriggeredAt: T0 + 1 }
+          : { end: { kind: 'at', at: T0 + 1 } }),
+        ...over,
+      });
+    const fired = ended('triggered');
+    const expired = ended('expired');
+    // Fired after the page loaded: the page never sent its id
+    const unseen = ended('triggered');
+    // Re-enabled in another tab after this one loaded
+    const rearmed = create();
+    const theirs = ended('triggered');
+    await lib.importPriceAlerts(USER, [fired, expired, unseen]);
+    await lib.createPriceAlert(USER, rearmed, T0);
+    await lib.importPriceAlerts(OTHER, [theirs]);
+
+    const removed = await lib.clearEndedPriceAlerts(USER, [
+      fired.id,
+      expired.id,
+      rearmed.id,
+      theirs.id,
+    ]);
+    expect(removed.toSorted()).toEqual([fired.id, expired.id].toSorted());
+    expect(await statusColumn(fired.id)).toBeUndefined();
+    expect(await statusColumn(expired.id)).toBeUndefined();
+    expect(await statusColumn(unseen.id)).toBe('triggered');
+    expect(await statusColumn(rearmed.id)).toBe('active');
+    expect(await statusColumn(theirs.id)).toBe('triggered');
+  });
+
   test('the list is the caller’s only, firings newest first', async () => {
     const req = create();
     await lib.createPriceAlert(USER, req, T0);

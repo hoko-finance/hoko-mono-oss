@@ -1,6 +1,7 @@
 import { schema } from '@hoko/db';
 import { moveLineAnchors } from '@hoko/price-alerts';
 import {
+  PRICE_ALERT_ENDED_STATUSES,
   PRICE_ALERT_FIRINGS_MAX,
   PRICE_ALERT_MAX_PER_USER,
   PRICE_ALERTS_VERSION_KEY,
@@ -221,6 +222,30 @@ export async function deletePriceAlert(
     .where(and(eq(priceAlerts.id, id), eq(priceAlerts.userId, userId)))
     .returning({ id: priceAlerts.id });
   if (gone.length > 0) await bumpVersion();
+}
+
+/**
+ * Deletes the ended (fired / expired) alerts among `ids`. The status is
+ * checked in the same statement, not before it: one re-enabled meanwhile in
+ * another tab is running again and stays. Returns the ids deleted, so the
+ * page can tell that some were kept.
+ */
+export async function clearEndedPriceAlerts(
+  userId: string,
+  ids: readonly string[],
+): Promise<string[]> {
+  const gone = await db
+    .delete(priceAlerts)
+    .where(
+      and(
+        eq(priceAlerts.userId, userId),
+        inArray(priceAlerts.id, [...ids]),
+        inArray(priceAlerts.status, [...PRICE_ALERT_ENDED_STATUSES]),
+      ),
+    )
+    .returning({ id: priceAlerts.id });
+  if (gone.length > 0) await bumpVersion();
+  return gone.map((r) => r.id);
 }
 
 /**

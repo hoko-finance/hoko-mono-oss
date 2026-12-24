@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { PriceAlert } from '@hoko/schemas';
-import { activeAlertCount, alertRowActions, groupAlerts } from './panel';
+import {
+  activeAlertCount,
+  alertRowActions,
+  groupAlerts,
+  splitAlerts,
+} from './panel';
 import { T0 } from './test-fixtures';
 
 /** The management panel's grouping, order and row buttons (#2024) */
@@ -98,6 +103,42 @@ describe('groupAlerts', () => {
     const ids = list.map((a) => a.id);
     groupAlerts(list);
     expect(list.map((a) => a.id)).toEqual(ids);
+  });
+});
+
+describe('splitAlerts', () => {
+  test('paused stays with the running ones; fired and expired are ended', () => {
+    const active = alert();
+    const paused = alert({ status: 'paused' });
+    const fired = alert({ status: 'triggered', triggeredAt: T0 + 5 });
+    const expired = alert({
+      status: 'expired',
+      end: { kind: 'at', at: T0 + 3 },
+    });
+    const r = splitAlerts([fired, active, expired, paused]);
+    expect(r.running.map((a) => a.id)).toEqual([active.id, paused.id]);
+    expect(r.ended.map((a) => a.id)).toEqual([fired.id, expired.id]);
+  });
+
+  test('ended: most recently ended first, whatever the contract or age', () => {
+    const early = alert({
+      status: 'triggered',
+      triggeredAt: T0 + 10,
+      createdAt: T0 + 9,
+    });
+    // Expired after an earlier firing: its end time counts, not that firing
+    const expired = alert({
+      symbol: 'ETH-USDT-PERP',
+      status: 'expired',
+      lastTriggeredAt: T0 + 1,
+      end: { kind: 'at', at: T0 + 20 },
+    });
+    const late = alert({ status: 'triggered', triggeredAt: T0 + 30 });
+    expect(splitAlerts([early, expired, late]).ended.map((a) => a.id)).toEqual([
+      late.id,
+      expired.id,
+      early.id,
+    ]);
   });
 });
 

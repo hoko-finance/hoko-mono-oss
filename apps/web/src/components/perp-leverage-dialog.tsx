@@ -96,6 +96,7 @@ export function PerpLeverageDialog({
   tickSize,
   lotSize,
   qtyDp,
+  note,
   onConfirm,
   onClose,
 }: {
@@ -157,6 +158,8 @@ export function PerpLeverageDialog({
   tickSize: string | undefined;
   lotSize: number;
   qtyDp: number;
+  /** Why the dialog opened by itself (a 「行情」 window's unset leverage) */
+  note?: string | undefined;
   onConfirm: (next: PerpLeverageSides) => void;
   onClose: () => void;
 }) {
@@ -207,6 +210,7 @@ export function PerpLeverageDialog({
           <div className='font-semibold text-sm'>
             {t('perp-adjust-leverage')}
           </div>
+          {note ? <div className='text-xs leading-snug'>{note}</div> : null}
           <div className='text-[11px] text-muted-foreground leading-snug'>
             {t('perp-changing-leverage-also-applies-open-position')}
           </div>

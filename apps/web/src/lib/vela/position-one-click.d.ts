@@ -1,9 +1,10 @@
 // Hoko — generated declarations; the source is not public. Elastic License 2.0, see LICENSE at the repository root.
+import { type StopPct } from '@/lib/perp-loss-sizing';
 import { type PositionSide } from './position-rr-levels';
 export declare const POSITION_DEFAULT_WIDTH_PX = 150;
 export declare const ONE_CLICK_FALLBACK_BARS = 20;
 export interface OneClickRisk {
-    stopPct: number;
+    stopPct: StopPct;
     leverage: number;
     rewardRisk: number;
 }
@@ -42,7 +43,7 @@ export declare function armOneClick(chart: OneClickChart, place: (p: {
     endTime: number;
 }) => void, onEnd?: () => void): () => void;
 export interface PositionOneClickRisk {
-    stopPct: number;
+    stopPct: StopPct;
     rewardRisk: number;
     leverage: {
         long: number;

@@ -871,6 +871,36 @@ describe('orderGroupText (#951, read by both Vela and TradingView)', () => {
       `${t('order-sell-short')} ×2 0.0002 BTC ${t('perp-chart-ro-tag')}  80,151.2`,
     );
   });
+  /**
+   * 2026-12-19: a short's limit stop triggered, the buy limit rested below
+   * the market, and the line read "买 22.49 SOXL 只减 45.12" — the user took
+   * it for some other order and the stop for gone
+   */
+  test('placed by a triggered stop: leads with "止损已触发", no reduce-only mark', () => {
+    const sl = { ...g, price: 45.12, quantity: '22.49', count: 1 };
+    expect(
+      orderGroupText({ ...sl, reduceOnly: 1, triggered: 'sl' }, 'SOXL', '0.01'),
+    ).toBe(
+      `${t('tpsl-sl-triggered')} ${t('order-buy-short')} 22.49 SOXL  45.12`,
+    );
+    expect(
+      orderGroupText(
+        { ...sl, reduceOnly: 1, triggered: 'sl' },
+        'SOXL',
+        '0.01',
+        { compact: true },
+      ),
+    ).toBe(`${t('tpsl-sl-triggered')} ${t('order-buy-short')} 45.12`);
+    expect(
+      orderGroupText(
+        { ...sl, side: 'sell', reduceOnly: 1, triggered: 'tp' },
+        'SOXL',
+        '0.01',
+      ),
+    ).toBe(
+      `${t('tpsl-tp-triggered')} ${t('order-sell-short')} 22.49 SOXL  45.12`,
+    );
+  });
 });
 
 describe('ofTradeAccount', () => {

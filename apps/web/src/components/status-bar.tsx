@@ -16,6 +16,7 @@ import {
   groupFeeds,
   lastPushText,
   marketConnectionView,
+  overCapText,
   STALE_AFTER_MS,
 } from '@/lib/market-connection';
 import { BRAND } from '@/lib/product-brand';
@@ -125,6 +126,7 @@ function useNowTick(): number {
 function MarketFeedStatus() {
   // Subscribed so a status change shows at once, not up to a second later
   const status = useMarketStore((s) => s.wsStatus);
+  const quota = useMarketStore((s) => s.wsQuota);
   const now = useNowTick();
   const { wsDownSince, wsConnectedAt, lastPushAt, channelAt } =
     useMarketStore.getState();
@@ -135,6 +137,7 @@ function MarketFeedStatus() {
     connectedAt: wsConnectedAt,
     lastPushAt,
     subscribed: channels.length,
+    quota,
     now,
   });
   const feeds = groupFeeds(channels, channelAt);
@@ -195,6 +198,31 @@ function MarketFeedStatus() {
             </span>
           </span>
         </div>
+        {quota?.full ? (
+          <p className='mt-2 text-warning'>{overCapText(quota)}</p>
+        ) : quota ? (
+          <div className='mt-1.5 flex items-center gap-1'>
+            <span className='text-muted-foreground'>
+              {t('shell-feed-windows')}
+            </span>
+            <InfoTip
+              adjacent
+              text={
+                <span className='block max-w-60'>
+                  {t('shell-feed-windows-hint')}
+                </span>
+              }
+            />
+            <span
+              className={cn(
+                'ml-auto font-mono',
+                quota.count >= quota.max && 'text-warning',
+              )}
+            >
+              {quota.count} / {quota.max}
+            </span>
+          </div>
+        ) : null}
         <div className='mt-2.5 border-border border-t pt-2.5'>
           <div className='mb-1.5 text-muted-foreground'>
             {t('shell-feed-page-feeds')}

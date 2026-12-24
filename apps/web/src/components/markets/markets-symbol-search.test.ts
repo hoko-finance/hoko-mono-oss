@@ -65,7 +65,20 @@ describe('rows (#2286)', () => {
       kind: 'perp',
       price: '100.1',
       changePct: 1.5,
+      turnover24h: 1000,
     });
+  });
+
+  test('turnover: unknown is left out, not shown as zero', () => {
+    const none = contractRow('okx', {
+      ...contract('BTC-USDT-PERP', 'BTC'),
+      turnover24h: '0',
+    });
+    expect(none).not.toHaveProperty('turnover24h');
+    expect(binBtcPerp).not.toHaveProperty('turnover24h');
+    expect(
+      venueRow('hyperliquid', { ticker: 'BTC', type: 'futures' }, 2e9),
+    ).toMatchObject({ turnover24h: 2e9 });
   });
 
   test('Binance: perps and USDT spot; other quotes left out', () => {

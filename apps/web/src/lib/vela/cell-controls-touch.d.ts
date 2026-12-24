@@ -3,6 +3,7 @@ export declare const CELL_CONTROLS_REVEAL_MS = 4000;
 export interface CellControlsLike {
     setNear(near: boolean): void;
     suspended?: boolean;
+    near?: boolean;
 }
 export declare function cellControlsOf(cell: object): CellControlsLike | undefined;
 export interface CellControlsRevealOptions {

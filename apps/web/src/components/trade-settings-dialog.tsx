@@ -25,6 +25,7 @@ import {
   MODAL_SCROLL,
   ModalSheet,
 } from '@/components/modal-sheet';
+import { PendingOrderTtlRow } from '@/components/pending-order-ttl-setting';
 import { QuickTradeToggleRow } from '@/components/quick-trade-toggle';
 import { SettingLabel } from '@/components/setting-label';
 import { SettingsGroup } from '@/components/settings-group';
@@ -581,7 +582,7 @@ function ShortcutsTab({
 /**
  * Presets: what an order picks up by default (#1828), in three groups — the
  * chart draft line's stop-loss & sizing (#1818), the `+TP` split share, and
- * a stop limit's slippage. The split share and the slippage used to sit in
+ * a stop limit's slippage with the chart orders' TTL. The split share and the slippage used to sit in
  * Chart and Orders; they moved here because they are this kind of value, and
  * only their place changed: the same rows read and write the same stores.
  * The TP/SL strategies summary that used to lead this tab went too: the
@@ -606,9 +607,11 @@ function PresetsTab() {
       </SettingsGroup>
       {/* Slippage (#1166): how far past its trigger a stop limit rests
           its limit; market orders go out as the exchanges' native market
-          orders and don't use it. `trade:v1`, follows the account */}
+          orders and don't use it. Then how long a chart-placed limit /
+          stop may stay unfilled. `trade:v1`, follows the account */}
       <SettingsGroup title={t('perp-trade-settings-execution')}>
         <SlippageSettingRow id={`${id}-slippage`} />
+        <PendingOrderTtlRow id={`${id}-order-ttl`} />
       </SettingsGroup>
     </>
   );

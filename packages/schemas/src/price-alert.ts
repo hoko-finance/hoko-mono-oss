@@ -490,6 +490,36 @@ export type PriceAlertDrawingRemoveRequest = z.infer<
 >;
 
 /**
+ * The statuses of an alert that is over: it fired its last or its end time
+ * passed, and nothing rings until the user re-enables it. The panel lists
+ * these apart from the ones still running, and only these can be cleared
+ */
+export const PRICE_ALERT_ENDED_STATUSES = [
+  'triggered',
+  'expired',
+] as const satisfies readonly PriceAlertStatus[];
+
+export function isPriceAlertEnded(a: Pick<PriceAlert, 'status'>): boolean {
+  return (PRICE_ALERT_ENDED_STATUSES as readonly PriceAlertStatus[]).includes(
+    a.status,
+  );
+}
+
+/**
+ * `POST /price-alerts/ended/clear`: the panel's "clear" on ended alerts, in
+ * one request (one delete each would run into the write rate limit). The ids
+ * are the ones the page showed: "delete everything that has ended" would
+ * also take an alert that fired after the page last loaded, which the user
+ * never saw
+ */
+export const priceAlertClearEndedRequest = z.strictObject({
+  ids: z.array(z.uuid()).min(1).max(PRICE_ALERT_MAX_PER_USER),
+});
+export type PriceAlertClearEndedRequest = z.infer<
+  typeof priceAlertClearEndedRequest
+>;
+
+/**
  * One firing (#2025): written by engine with the alert's update, so the
  * panel's "recent firings" (#2024) includes the ones that rang while no
  * page was open. Prices are numbers: shown, never compared

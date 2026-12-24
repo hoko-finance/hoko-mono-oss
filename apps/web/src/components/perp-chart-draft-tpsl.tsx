@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'react-toastify';
 import { t } from '@/i18n';
 import { fmtSize } from '@/lib/perp-format';
+import { atrUnreadyText, type StopPct } from '@/lib/perp-loss-sizing';
 import { decimalsOf } from '@/lib/price-format';
 import { createSnapFeedback } from '@/lib/snap-feedback';
 import { useDraftRisk } from '@/lib/trade-prefs';
@@ -152,6 +153,8 @@ export function useChartDraftTpsl({
      * `useLossFeeRate`): every loss-amount size here pays the fees too
      */
     feeRate?: number | undefined;
+    /** The stop distance in effect (`useStopPct`): stop percent or ATR (#2514) */
+    stopPct: StopPct;
   };
 }) {
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -266,7 +269,11 @@ export function useChartDraftTpsl({
     ): { leg: DragLeg; price: number } | undefined =>
       riskOn && isFirstDraftLeg(cur)
         ? pairedDraftLeg({
-            prefs,
+            prefs: {
+              mode: prefs.mode,
+              rewardRisk: prefs.rewardRisk,
+              costPct: risk.stopPct,
+            },
             side,
             leg,
             price,
@@ -275,7 +282,16 @@ export function useChartDraftTpsl({
             tick,
           })
         : undefined,
-    [riskOn, prefs, side, anchor, risk.leverage, tick],
+    [
+      riskOn,
+      prefs.mode,
+      prefs.rewardRisk,
+      risk.stopPct,
+      side,
+      anchor,
+      risk.leverage,
+      tick,
+    ],
   );
   /**
    * "数量 0.012 BTC  保证金 ≈ 108.54 USDT" — the loss-amount size a dragged
@@ -676,6 +692,21 @@ export function useChartDraftTpsl({
   const placeFresh = (leg: DragLeg, raw: number) => {
     const px = snap(raw);
     if (!draft || px === undefined || refused(leg, px)) return;
+    // A first TP brings the SL at the settings' distance; with no ATR to
+    // place it by (#2514) the TP isn't taken either, rather than leave a
+    // draft without the stop it promises
+    if (
+      riskOn &&
+      leg === 'tp' &&
+      prefs.mode === 'costPct' &&
+      isFirstDraftLeg(draft.tpsl)
+    ) {
+      const unready = atrUnreadyText(risk.stopPct);
+      if (unready !== undefined) {
+        toast.warning(t('perp-chart-draft-atr-v0', { v0: unready }));
+        return;
+      }
+    }
     // The SL this drop sets — dragged, or brought by a first TP — and the
     // amount it would size on: the first one's (stamped now) or the
     // snapshot an SL redrawn later still sizes on

@@ -18,6 +18,7 @@ export interface HlineHandler {
 export declare function setHlineHandler(chart: Vela, fn: HlineHandler | null): void;
 export declare function offeredStill(pointer: object | null | undefined, id: string, now: number): boolean;
 export declare function markOffered(pointer: object | null | undefined, id: string, now: number): void;
+export declare function sameContract(pointer: object | null | undefined, chart: unknown): boolean;
 export declare function ensureChartTradeActions(): void;
 export interface OrderDragCallbacks {
     canGrab: (groupKey: string) => boolean;

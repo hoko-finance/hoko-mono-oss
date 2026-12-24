@@ -9,6 +9,7 @@ export interface DrawingsDoc {
 }
 export declare const EMPTY_DRAWINGS: DrawingsDoc;
 export declare const INDICATORS_KEY = "hoko-vela-indicators:v1";
+export declare const OPTION_INDICATORS_KEY = "hoko-vela-option-indicators:v1";
 export declare function drawingsKey(simulated: boolean, symbol: string): string;
 export declare function drawingsKeyScope(key: string): {
     env: 'demo' | 'live';
@@ -34,8 +35,9 @@ export interface RemoteChartStore {
 export declare function readDrawings(store: KeyValueStore, key: string): DrawingsDoc | null;
 export declare function writeDrawings(store: KeyValueStore, key: string, doc: unknown): void;
 export declare function userNatives(natives: readonly NativeEntry[], internal: ReadonlySet<string>): NativeEntry[];
-export declare function readIndicators(store: KeyValueStore, internal: ReadonlySet<string>): NativeEntry[] | null;
-export declare function writeIndicators(store: KeyValueStore, natives: readonly NativeEntry[], internal: ReadonlySet<string>): void;
+export declare function readIndicators(store: KeyValueStore, internal: ReadonlySet<string>, key?: string): NativeEntry[] | null;
+export declare function writeIndicators(store: KeyValueStore, natives: readonly NativeEntry[], internal: ReadonlySet<string>, key?: string): void;
+export declare function refusedDefaults(natives: readonly NativeEntry[], pending: readonly string[]): string[];
 export interface PersistTarget {
     getState(): WorkspaceState;
     applyState(doc: unknown): void;
@@ -45,6 +47,7 @@ export interface PersistTarget {
     };
     indicatorIds(): string[];
     internalPresent(): string[];
+    pendingNatives?(): string[];
 }
 export declare class ChartPersistence {
     private readonly target;
@@ -55,15 +58,20 @@ export declare class ChartPersistence {
     private dirty;
     private muted;
     private baseline;
+    private owedDefaults;
     private edits;
     private shown;
     private readonly remote;
     private readonly legacy;
     private readonly exchange;
+    private readonly indKey;
+    private readonly withDrawings;
     constructor(target: PersistTarget, store: KeyValueStore | null, internal: ReadonlySet<string>, opts?: {
         remote?: RemoteChartStore | null;
         legacy?: KeyValueStore | null;
         exchange?: ExchangeId;
+        indicatorsKey?: string;
+        drawings?: boolean;
     });
     private ownDrawings;
     private localV1;
@@ -76,7 +84,7 @@ export declare class ChartPersistence {
     private migrateFromV1;
     private cache;
     markDirty(): void;
-    indicatorAdded(id: string): void;
+    indicatorAdded(id: string, type?: string): void;
     save(opts?: {
         keepalive?: boolean;
     }): void;

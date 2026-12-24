@@ -31,7 +31,7 @@
     "@hoko/telemetry": "workspace:*",
     "@hoko/ui": "workspace:*",
     "@hookform/resolvers": "^5.4.0",
-    "@luxalgo/vela": "0.11.4",
+    "@luxalgo/vela": "0.11.6",
     "@privy-io/react-auth": "^3.35.1",
     "@tanstack/react-query": "^5.101.2",
     "@tiptap/core": "3.35.1",

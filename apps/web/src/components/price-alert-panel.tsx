@@ -48,9 +48,11 @@ import {
   activeAlertCount,
   alertRowActions,
   groupAlerts,
+  splitAlerts,
 } from '@/lib/price-alerts/panel';
 import { priceAlertSupported } from '@/lib/price-alerts/runtime';
 import {
+  clearEndedAlerts,
   clearFiringLog,
   pausePriceAlert,
   rearmPriceAlert,
@@ -74,15 +76,25 @@ import { useDisplayTimeZoneChoice } from '@/stores/display-prefs';
  * The edit dialog's state lives in the button, not in the popover: the
  * dialog is a portal outside the popover, and a click in it is an outside
  * click that closes the popover — state kept inside would unmount with it.
+ *
+ * The Markets page has the same bell (`boxed`): alerts belong to the
+ * account, not to a page, and one created there is otherwise only visible on
+ * the perps page.
  */
 export function PriceAlertPanelButton({
   sheet,
+  boxed,
   current,
   tick,
   timeframe,
 }: {
   /** The small-screen chart page: a sheet instead of a popover */
   sheet?: boolean;
+  /**
+   * The Markets page's top bar: the same square box as the gear beside it.
+   * Its drawings can't carry alerts, so the empty state doesn't mention them
+   */
+  boxed?: boolean;
   /** The chart the toolbar belongs to: its group is listed first */
   current: AlertChartScope | undefined;
   /** That chart's tick size, for its alerts' prices */
@@ -110,11 +122,21 @@ export function PriceAlertPanelButton({
       type='button'
       aria-label={label}
       onClick={sheet ? () => setOpen(true) : undefined}
-      className='tap-area relative hover:text-foreground data-[state=open]:text-foreground'
+      className={cn(
+        'relative hover:text-foreground data-[state=open]:text-foreground',
+        boxed
+          ? 'ml-1 flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent'
+          : 'tap-area',
+      )}
     >
-      <Bell size={sheet ? 14 : 12} />
+      <Bell size={boxed ? 16 : sheet ? 14 : 12} />
       {active > 0 ? (
-        <span className='absolute -top-1.5 -right-2 min-w-3.5 rounded-full bg-primary px-0.5 text-center font-semibold text-[9px] text-primary-foreground tabular-nums leading-3.5'>
+        <span
+          className={cn(
+            'absolute min-w-3.5 rounded-full bg-primary px-0.5 text-center font-semibold text-[9px] text-primary-foreground tabular-nums leading-3.5',
+            boxed ? '-top-0.5 -right-0.5' : '-top-1.5 -right-2',
+          )}
+        >
           {active > 99 ? '99+' : active}
         </span>
       ) : null}
@@ -124,6 +146,7 @@ export function PriceAlertPanelButton({
     <PriceAlertPanelBody
       current={current}
       tick={tick}
+      drawingAlerts={!boxed}
       onEdit={(id) => {
         // Desktop: the popover would sit on top of the dialog
         if (!sheet) setOpen(false);
@@ -189,15 +212,20 @@ function useNow(on: boolean, ms = 5000): number {
   return now;
 }
 
+type PanelTab = 'alerts' | 'ended' | 'log';
+
 /** The panel's content, shared by the popover and the sheet */
 export function PriceAlertPanelBody({
   current,
   tick,
+  drawingAlerts = true,
   onEdit,
   onOpened,
 }: {
   current: AlertChartScope | undefined;
   tick: string | undefined;
+  /** Drawings on this chart can carry alerts (the empty state says how) */
+  drawingAlerts?: boolean;
   onEdit: (id: string) => void;
   /** A row opened its chart: the caller closes the panel */
   onOpened: () => void;
@@ -207,11 +235,12 @@ export function PriceAlertPanelBody({
   // Times follow the account's display zone (#1872): subscribing redraws
   // them when it changes
   useDisplayTimeZoneChoice();
-  const [tab, setTab] = useState<'alerts' | 'log'>('alerts');
+  const [tab, setTab] = useState<PanelTab>('alerts');
+  const { running, ended } = splitAlerts(alerts);
   return (
     <Tabs
       value={tab}
-      onValueChange={(v) => setTab(v === 'log' ? 'log' : 'alerts')}
+      onValueChange={(v) => setTab(v as PanelTab)}
       className='flex min-h-0 flex-1 flex-col gap-0'
     >
       <div
@@ -227,7 +256,10 @@ export function PriceAlertPanelBody({
         </div>
         <TabsList className='h-7 w-full'>
           <TabsTrigger value='alerts' className='text-xs'>
-            {t('price-alert-tab-alerts', { n: String(alerts.length) })}
+            {t('price-alert-tab-alerts', { n: String(running.length) })}
+          </TabsTrigger>
+          <TabsTrigger value='ended' className='text-xs'>
+            {t('price-alert-tab-ended', { n: String(ended.length) })}
           </TabsTrigger>
           <TabsTrigger value='log' className='text-xs'>
             {t('price-alert-tab-log')}
@@ -235,8 +267,21 @@ export function PriceAlertPanelBody({
         </TabsList>
       </div>
       <TabsContent value='alerts' className={cn(MODAL_SCROLL, 'pb-3 md:px-3')}>
-        <AlertList
-          alerts={alerts}
+        {running.length ? (
+          <AlertList
+            alerts={running}
+            current={current}
+            tick={tick}
+            onEdit={onEdit}
+            onOpened={onOpened}
+          />
+        ) : (
+          <NoAlerts anyEnded={ended.length > 0} drawingAlerts={drawingAlerts} />
+        )}
+      </TabsContent>
+      <TabsContent value='ended' className={cn(MODAL_SCROLL, 'pb-3 md:px-3')}>
+        <EndedList
+          alerts={ended}
           current={current}
           tick={tick}
           onEdit={onEdit}
@@ -287,15 +332,25 @@ const ACTION_ICON: Record<AlertRowAction, ReactNode> = {
  * undo already uses.
  */
 function deleteWithUndo(a: PriceAlert): void {
-  if (!removePriceAlert(a.id)) return;
+  if (removePriceAlert(a.id)) undoToast(t('price-alert-deleted'), [a]);
+}
+
+/** "Clear ended": the same undo, for all of them at once */
+function clearEndedWithUndo(): void {
+  const gone = clearEndedAlerts();
+  if (gone.length > 0)
+    undoToast(t('price-alert-ended-cleared', { n: String(gone.length) }), gone);
+}
+
+function undoToast(text: string, removed: readonly PriceAlert[]): void {
   const id = toast.info(
     <div className='flex items-center justify-between gap-3 text-sm'>
-      <span>{t('price-alert-deleted')}</span>
+      <span>{text}</span>
       <button
         type='button'
         className='font-semibold text-primary'
         onClick={() => {
-          restorePriceAlerts([a]);
+          restorePriceAlerts(removed);
           toast.dismiss(id);
         }}
       >
@@ -333,35 +388,42 @@ function runAction(
   }
 }
 
-function AlertList({
-  alerts,
-  current,
-  tick,
-  onEdit,
-  onOpened,
-}: {
+interface AlertListProps {
   alerts: readonly PriceAlert[];
   current: AlertChartScope | undefined;
   tick: string | undefined;
   onEdit: (id: string) => void;
   onOpened: () => void;
+}
+
+function NoAlerts({
+  anyEnded,
+  drawingAlerts,
+}: {
+  anyEnded: boolean;
+  drawingAlerts: boolean;
 }) {
-  const openChart = useOpenAlertChart();
-  const now = useNow(alerts.some((a) => a.target.kind === 'line'));
-  if (!alerts.length) {
-    return (
-      <div className='flex flex-col items-center gap-2 px-4 py-8 text-center'>
-        <Bell className='size-6 text-faint' />
-        <div className='font-medium text-sm'>
-          {t('price-alert-empty-title')}
-        </div>
-        <div className='text-muted-foreground text-xs leading-relaxed'>
-          {t('price-alert-empty-how')}
-        </div>
+  return (
+    <div className='flex flex-col items-center gap-2 px-4 py-8 text-center'>
+      <Bell className='size-6 text-faint' />
+      <div className='font-medium text-sm'>
+        {t(anyEnded ? 'price-alert-empty-running' : 'price-alert-empty-title')}
       </div>
-    );
-  }
-  const open = (a: PriceAlert) => {
+      <div className='text-muted-foreground text-xs leading-relaxed'>
+        {t(
+          drawingAlerts
+            ? 'price-alert-empty-how'
+            : 'price-alert-empty-how-chart',
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A row's click: the alert's chart on the perps page */
+function useOpenRow(onOpened: () => void): (a: PriceAlert) => void {
+  const openChart = useOpenAlertChart();
+  return (a) => {
     openChart(a);
     // A drawing alert also selects its line, once the chart shows that
     // contract's drawings (lib/price-alerts/focus.ts)
@@ -374,23 +436,89 @@ function AlertList({
     }
     onOpened();
   };
+}
+
+/** Where an alert is evaluated: contract, exchange, demo tag */
+function MarketName({
+  of: m,
+}: {
+  of: Pick<PriceAlert, 'exchange' | 'env' | 'symbol'>;
+}) {
+  return (
+    <div className='mb-1 flex items-center gap-1.5 text-xs'>
+      <span className='font-semibold'>{m.symbol}</span>
+      <span className='text-muted-foreground'>{exchangeName(m.exchange)}</span>
+      {m.env === 'demo' ? (
+        <span className='rounded bg-secondary px-1 text-[10px] text-muted-foreground'>
+          {t('price-alert-demo-tag')}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** The ended alerts (splitAlerts), each row naming its contract */
+export function EndedList({
+  alerts,
+  current,
+  tick,
+  onEdit,
+  onOpened,
+}: AlertListProps) {
+  const open = useOpenRow(onOpened);
+  const now = useNow(alerts.some((a) => a.target.kind === 'line'));
+  if (!alerts.length) {
+    return (
+      <div className='px-4 py-8 text-center text-muted-foreground text-xs'>
+        {t('price-alert-ended-empty')}
+      </div>
+    );
+  }
+  return (
+    <div className='flex flex-col gap-2'>
+      <div className='flex items-center justify-between gap-2 text-[11px] text-muted-foreground'>
+        <span>{t('price-alert-ended-note')}</span>
+        <button
+          type='button'
+          onClick={clearEndedWithUndo}
+          className='shrink-0 rounded px-1.5 py-0.5 hover:bg-secondary hover:text-foreground'
+        >
+          {t('price-alert-ended-clear')}
+        </button>
+      </div>
+      <ul className='flex flex-col divide-y divide-border rounded-lg border border-border'>
+        {alerts.map((a) => (
+          <AlertRow
+            key={a.id}
+            alert={a}
+            showMarket
+            now={now}
+            tick={current && sameScope(a, current) ? tick : undefined}
+            onOpen={() => open(a)}
+            onAction={(act) => runAction(act, a, onEdit)}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function AlertList({
+  alerts,
+  current,
+  tick,
+  onEdit,
+  onOpened,
+}: AlertListProps) {
+  const open = useOpenRow(onOpened);
+  const now = useNow(alerts.some((a) => a.target.kind === 'line'));
   return (
     <div className='flex flex-col gap-3'>
       {groupAlerts(alerts, current).map((g) => {
         const groupTick = current && sameScope(g, current) ? tick : undefined;
         return (
           <section key={g.key} aria-label={g.symbol}>
-            <div className='mb-1 flex items-center gap-1.5 text-xs'>
-              <span className='font-semibold'>{g.symbol}</span>
-              <span className='text-muted-foreground'>
-                {exchangeName(g.exchange)}
-              </span>
-              {g.env === 'demo' ? (
-                <span className='rounded bg-secondary px-1 text-[10px] text-muted-foreground'>
-                  {t('price-alert-demo-tag')}
-                </span>
-              ) : null}
-            </div>
+            <MarketName of={g} />
             <ul className='flex flex-col divide-y divide-border rounded-lg border border-border'>
               {g.alerts.map((a) => (
                 <AlertRow
@@ -441,12 +569,15 @@ function levelText(a: PriceAlert, now: number, tick: string | undefined) {
  */
 export function AlertRow({
   alert: a,
+  showMarket,
   now,
   tick,
   onOpen,
   onAction,
 }: {
   alert: PriceAlert;
+  /** Name the contract in the row (a list not grouped by it) */
+  showMarket?: boolean;
   now: number;
   tick: string | undefined;
   onOpen: () => void;
@@ -469,6 +600,7 @@ export function AlertRow({
         className='flex cursor-pointer gap-2 px-2.5 py-2 hover:bg-secondary/50'
       >
         <div className='min-w-0 flex-1'>
+          {showMarket ? <MarketName of={a} /> : null}
           {/* The user's own name leads (#2052); a generated one would only
               repeat the line below */}
           {a.name ? (
@@ -498,6 +630,12 @@ export function AlertRow({
                 {t('price-alert-last-fired', {
                   time: fmtTime(a.lastTriggeredAt),
                 })}
+              </>
+            ) : null}
+            {a.status === 'expired' && a.end?.kind === 'at' ? (
+              <>
+                {' · '}
+                {t('price-alert-expired-at', { time: fmtTime(a.end.at) })}
               </>
             ) : null}
             {a.triggerCount ? (

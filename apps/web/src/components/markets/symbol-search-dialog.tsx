@@ -38,6 +38,7 @@ import { type KeyboardEvent, type ReactNode, useMemo, useState } from 'react';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import type { MessageKey } from '@/i18n';
 import { t } from '@/i18n';
+import { fmtCompactUsd } from '@/lib/perp-format';
 
 export const SYMBOL_CATEGORIES = [
   'stock',
@@ -136,6 +137,8 @@ export interface SymbolSearchRow {
   price?: string;
   /** 24h / day change in percent */
   changePct?: number;
+  /** 24h turnover on this venue, in dollars; missing = unknown, not zero */
+  turnover24h?: number;
   /**
    * Listed but can't be opened, with the reason shown on the row (#2311:
    * an index the user's data plan refuses). Not selectable: picking it
@@ -536,6 +539,7 @@ export function SymbolSearchPanel({
                               ? () => onToggleWatch(r)
                               : undefined
                           }
+                          starSlot={onToggleWatch !== undefined}
                         />
                       </CommandItem>
                     ))}
@@ -674,11 +678,14 @@ function SymbolRowBody({
   venueLabel,
   showQuote,
   onToggleWatch,
+  starSlot,
 }: {
   row: SymbolSearchRow;
   venueLabel: string;
   showQuote: boolean;
   onToggleWatch?: () => void;
+  /** Other rows have a star: keep its place on a row without one */
+  starSlot?: boolean;
 }) {
   return (
     <>
@@ -691,7 +698,12 @@ function SymbolRowBody({
             rides under the ticker, or three BTCUSDT rows read the same */}
         {showQuote ? (
           <span className='truncate text-[10px] text-faint'>
-            {[venueLabel, t(KIND_LABEL[row.kind]), row.name]
+            {[
+              venueLabel,
+              t(KIND_LABEL[row.kind]),
+              row.turnover24h !== undefined && fmtCompactUsd(row.turnover24h),
+              row.name,
+            ]
               .filter(Boolean)
               .join(' · ')}
           </span>
@@ -702,12 +714,26 @@ function SymbolRowBody({
           {row.name}
         </span>
       )}
+      {showQuote || row.turnover24h === undefined ? null : (
+        <span
+          title={t('markets-search-turnover-24h')}
+          className='shrink-0 text-right text-[11px] text-muted-foreground tabular-nums'
+        >
+          {fmtCompactUsd(row.turnover24h)}
+        </span>
+      )}
       {row.unavailable ? (
         <span className='shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground'>
           {row.unavailable}
         </span>
       ) : null}
-      <span className='ml-auto flex shrink-0 flex-col items-end text-[11px] leading-tight'>
+      <span
+        className={cn(
+          'ml-auto flex shrink-0 flex-col items-end text-[11px] leading-tight',
+          // One width for every venue, so the turnover column lines up
+          !showQuote && 'min-w-16',
+        )}
+      >
         {showQuote && row.price ? (
           <>
             <span className='text-muted-foreground'>{row.price}</span>
@@ -734,6 +760,9 @@ function SymbolRowBody({
           aria-label={t('markets-search-watched')}
           className='shrink-0 fill-current text-warning'
         />
+      ) : starSlot ? (
+        // As wide as the star, or this row's columns sit further right
+        <span aria-hidden className='w-[26px] shrink-0' />
       ) : null}
     </>
   );
@@ -828,6 +857,14 @@ function DetailPane({
         <div className='text-[11px] text-muted-foreground'>
           {venueLabel} · {t(KIND_LABEL[row.kind])}
         </div>
+        {row.turnover24h !== undefined ? (
+          <div className='text-[11px] text-muted-foreground'>
+            {t('markets-search-turnover-24h')}{' '}
+            <span className='text-foreground tabular-nums'>
+              {fmtCompactUsd(row.turnover24h)}
+            </span>
+          </div>
+        ) : null}
         {detail?.session ? (
           <div className='flex items-center gap-1.5 text-[11px] text-muted-foreground'>
             <span
@@ -864,8 +901,18 @@ function DetailPane({
               <span className='min-w-0 flex-1 truncate font-mono text-xs'>
                 {a.ticker}
               </span>
-              <span className='shrink-0 text-[11px] text-muted-foreground'>
-                {labelOf(a.venue)} · {t(KIND_LABEL[a.kind])}
+              <span className='flex shrink-0 flex-col items-end text-[11px] text-muted-foreground leading-tight'>
+                <span>
+                  {labelOf(a.venue)} · {t(KIND_LABEL[a.kind])}
+                </span>
+                {a.turnover24h !== undefined ? (
+                  <span
+                    title={t('markets-search-turnover-24h')}
+                    className='text-foreground tabular-nums'
+                  >
+                    {fmtCompactUsd(a.turnover24h)}
+                  </span>
+                ) : null}
               </span>
             </button>
           ))}

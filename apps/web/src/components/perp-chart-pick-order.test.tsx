@@ -58,6 +58,22 @@ let planReject: string | undefined;
 let priceBand: { buy: number; sell: number } | undefined;
 /** The account read held until released (an account switch's first read) */
 let holdAccount: Promise<void> | undefined;
+/** Closed 1h bars `/perps/candles` answers with (#2514), or a failure */
+let candleBars: number | 'fail' = 100;
+/** Bars of a flat 2% range (ATR = 2% of the close), the last one forming */
+function flatCandles(n: number) {
+  const hour = 3_600_000;
+  const now = Math.floor(Date.now() / hour) * hour;
+  return Array.from({ length: n + 1 }, (_, i) => ({
+    ts: now - (n - i) * hour,
+    open: '100',
+    // The forming bar's wild range must not count
+    high: i === n ? '500' : '101',
+    low: i === n ? '1' : '99',
+    close: '100',
+    volume: '1',
+  }));
+}
 beforeAll(() => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -99,6 +115,10 @@ beforeAll(() => {
             label: 'test',
           },
         ]);
+      if (url.includes('/perps/candles')) {
+        if (candleBars === 'fail') return json({ error: 'upstream' }, 502);
+        return json(flatCandles(candleBars));
+      }
       if (url.includes('/perps/account') && holdAccount) await holdAccount;
       if (url.includes('/perps/account'))
         return json({
@@ -133,6 +153,7 @@ beforeEach(() => {
   adhocs = [];
   planReject = undefined;
   priceBand = undefined;
+  candleBars = 100;
   updateTradePrefs(() => ({}));
   useQuickTradeQtyStore.setState({ symbol: undefined, qty: EMPTY_QUICK_QTY });
 });
@@ -339,6 +360,43 @@ describe('with quick-order confirmation on', () => {
       execution: 'limit',
       price: '66066.0',
     });
+  });
+
+  test('the preset TTL: 15 minutes when never set, on limits and stops alike, and the dialog says so', async () => {
+    const { view } = await mount(sellLimit);
+    expect(document.body.textContent).toContain(
+      t('perp-chart-pick-ttl-v0-v1', { v0: 15, v1: t('option-minutes') }),
+    );
+    fireEvent.click(confirmButton(t('perp-chart-pick-sell-limit')));
+    for (let i = 0; i < 4; i++) await flush();
+    expect(orders[0]).toMatchObject({ type: 'limit', ttlMinutes: 15 });
+    view.unmount();
+    for (const [pick, label] of [
+      [buyStop, 'perp-chart-pick-buy-stop'],
+      [sellStopLimit, 'perp-chart-pick-sell-stop-limit'],
+    ] as const) {
+      const m = await mount(pick);
+      fireEvent.click(confirmButton(t(label)));
+      for (let i = 0; i < 4; i++) await flush();
+      m.view.unmount();
+    }
+    expect(plans.map((p) => p.ttlMinutes)).toEqual([15, 15]);
+  });
+
+  test('the preset TTL: hours are sent in minutes; cleared sends none', async () => {
+    updateTradePrefs(() => ({ pendingOrderTtl: { value: 2, unit: 'hour' } }));
+    const { view } = await mount(buyStop);
+    fireEvent.click(confirmButton(t('perp-chart-pick-buy-stop')));
+    for (let i = 0; i < 4; i++) await flush();
+    view.unmount();
+    updateTradePrefs(() => ({ pendingOrderTtl: null }));
+    await mount(buyStop);
+    expect(document.body.textContent).toContain(t('option-unlimited'));
+    fireEvent.click(confirmButton(t('perp-chart-pick-buy-stop')));
+    for (let i = 0; i < 4; i++) await flush();
+    expect(plans[0]?.ttlMinutes).toBe(120);
+    expect(plans[1]).toBeDefined();
+    expect(plans[1]).not.toHaveProperty('ttlMinutes');
   });
 
   test('Sell Stop Limit follows the trade settings slippage, rounded down to the tick', async () => {
@@ -680,6 +738,68 @@ describe('the popover in the Loss unit (#1974)', () => {
     expect(plans[0]?.templateId).toBe('22222222-2222-4222-8222-222222222222');
     // Half of max-open (BTC), nowhere near the default loss amount's 0.0303
     expect(Number(plans[0]?.quantity)).toBeGreaterThan(1);
+  });
+
+  /** ATR 2% × 1.5 = 3% (#2514); the bars before the grace use one fewer */
+  const atrPrefs = () =>
+    updateTradePrefs((d) => ({ ...d, draftRisk: { stopBasis: 'atr' } }));
+
+  test.each([10, 3])(
+    'ATR stop: 3%% away and the same size at %sx (#2514)',
+    async (lev) => {
+      updateConfirmPrefs((d) => withConfirm(d, 'quick-order', false));
+      atrPrefs();
+      typed('10');
+      await mount(buyStop, 'mark', {
+        ...lossUnit,
+        leverage: { long: lev, short: lev },
+      });
+      expect(adhocs).toEqual([strategy('3', '6')]);
+      // 10 ÷ (66,000 × 3%) = 0.00505…
+      expect(plans[0]?.quantity).toBe('0.005');
+    },
+  );
+
+  test.each([
+    ['fail' as const, () => t('perp-loss-atr-failed')],
+    [5, () => t('perp-loss-atr-short-v0', { v0: '1.5×ATR(14, 1h)' })],
+  ])(
+    'no ATR (%s): blocked with the reason, never the stop percent instead',
+    async (bars, why) => {
+      updateConfirmPrefs((d) => withConfirm(d, 'quick-order', true));
+      atrPrefs();
+      candleBars = bars;
+      typed('10');
+      await mount(buyStop, 'mark', lossUnit);
+      expect(document.body.textContent).toContain(why());
+      expect(confirmButton(t('perp-chart-pick-buy-stop')).disabled).toBe(true);
+      expect(adhocs).toEqual([]);
+      expect(plans.length).toBe(0);
+    },
+  );
+
+  test('ATR stop past the est. liquidation price: isolated blocked, cross warned', async () => {
+    updateConfirmPrefs((d) => withConfirm(d, 'quick-order', true));
+    atrPrefs();
+    typed('10');
+    // 50x: liquidated ~1.4% away, the stop is 3% away
+    const at50 = { ...lossUnit, leverage: { long: 50, short: 50 } };
+    const first = await mount(buyStop, 'mark', {
+      ...at50,
+      marginMode: 'isolated',
+    });
+    expect(confirmButton(t('perp-chart-pick-buy-stop')).disabled).toBe(true);
+    expect(document.body.textContent).toContain(
+      t('perp-loss-atr-beyond-liq-v0-v1-v2', {
+        v0: t('perp-loss-stop-atr-v0', { v0: '1.5×ATR(14, 1h)' }),
+        v1: '3.00%',
+        v2: '50x',
+      }),
+    );
+    first.view.unmount();
+    await mount(buyStop, 'mark', { ...at50, marginMode: 'cross' });
+    expect(confirmButton(t('perp-chart-pick-buy-stop')).disabled).toBe(false);
+    expect(document.body.textContent).toContain(t('perp-loss-row-note'));
   });
 
   test('a short whose TP would sit at or below zero: blocked with its own reason, nothing sent (#1976)', async () => {

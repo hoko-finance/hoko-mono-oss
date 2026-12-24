@@ -38,6 +38,14 @@ export function CommandInput({
       <Search size={14} className='shrink-0 text-muted-foreground' />
       <CommandPrimitive.Input
         data-slot='command-input'
+        // Tells password managers this is a search box. Without it Apple's
+        // (Safari, and the iCloud Passwords extension: same field detection)
+        // goes by the placeholder, and took 「搜索代码或名称…」 for a
+        // one-time-code field because of 「代码」 (code): its "Enable Password
+        // AutoFill" prompt covered the results. It ignores autocomplete=off,
+        // type=search and other managers' opt-out attributes; "search" in the
+        // name is what it reads
+        name='search'
         className={cn(
           'flex h-9 w-full bg-transparent py-2 text-[13px] outline-none placeholder:text-faint disabled:cursor-not-allowed disabled:opacity-50',
           className,

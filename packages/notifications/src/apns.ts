@@ -2,7 +2,12 @@ import { createHash, type KeyObject, sign } from 'node:crypto';
 import http2 from 'node:http2';
 import type { ApnsEnvironment, NotificationPayload } from '@hoko/schemas';
 import { type ApnsConfig, notificationConfig } from './config';
-import { isSendTimeout, SEND_TIMEOUT_MS, withSendDeadline } from './deadline';
+import {
+  isSendTimeout,
+  SEND_TIMEOUT_MS,
+  SendTimeoutError,
+  withSendDeadline,
+} from './deadline';
 import { PUSH_TTL_SECONDS, pushMessageOf } from './push';
 
 /**
@@ -12,8 +17,10 @@ import { PUSH_TTL_SECONDS, pushMessageOf } from './push';
  * Hand-written rather than a library: the protocol is one POST per
  * notification with five headers, and `node:http2` works under Bun (checked
  * on 1.4.4: h2c and TLS, several streams multiplexed on one session, stream
- * cancel, session close). The JWT is `crypto.sign` with `ieee-p1363`
- * encoding — the raw r||s form JOSE wants, not DER.
+ * cancel, session close; h2c re-checked by apns.test.ts on 1.5.0, where the
+ * stream timeout started firing on time — see the transport). The JWT is
+ * `crypto.sign` with `ieee-p1363` encoding — the raw r||s form JOSE wants,
+ * not DER.
  */
 
 export const APNS_HOSTS: Record<ApnsEnvironment, string> = {
@@ -234,10 +241,19 @@ export function createHttp2Transport(
       }
       // Actually cancel the stream when the deadline passes:
       // withSendDeadline only stops waiting, and a stream Apple never
-      // answers would otherwise stay open on the shared session
-      stream.setTimeout(timeoutMs, () =>
-        stream.close(http2.constants.NGHTTP2_CANCEL),
-      );
+      // answers would otherwise stay open on the shared session.
+      // Reject as a timeout here, before closing, rather than count on
+      // withSendDeadline's timer winning: both run for the same time, and
+      // which fires first is up to the runtime. On Bun 1.4.4 this one fired
+      // late (100ms → ~205ms) so the deadline always won; on 1.5.0 it fires
+      // on time, first, and the cancelled stream's immediate 'end' settled
+      // the send as an ordinary `http_0` failure — losing `timedOut`, which
+      // is what keeps a timeout out of destructive failure counters
+      // (deadline.ts). Measured on both versions, #2450
+      stream.setTimeout(timeoutMs, () => {
+        reject(new SendTimeoutError('apns_send', timeoutMs));
+        stream.close(http2.constants.NGHTTP2_CANCEL);
+      });
       let status = 0;
       let body = '';
       stream.setEncoding('utf8');
@@ -248,7 +264,12 @@ export function createHttp2Transport(
         // Apple's error bodies are one short JSON object; cap anyway
         if (body.length < 4096) body += chunk;
       });
-      stream.on('end', () => resolve({ status, body }));
+      // 'end' with no response headers is a stream that died, not an
+      // answer from Apple: never report it as an HTTP status
+      stream.on('end', () => {
+        if (status === 0) reject(new Error('apns_stream_closed'));
+        else resolve({ status, body });
+      });
       stream.on('error', reject);
       // A stream reset after the headers never emits 'end': settle on
       // close with what arrived (no-ops once already settled)

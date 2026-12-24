@@ -43,7 +43,7 @@ import {
   amendGroupOutcomeLine,
   isAmendOutcomeUnknown,
   PerpRequestError,
-  perpRejectText,
+  protectionRejectText,
   useAmendPerpPlanOrderGroup,
   useAmendPerpPositionTpsl,
   usePerpPriceGrid,
@@ -545,7 +545,7 @@ export function PerpRowTpslAmendDialog({
                       : side === 'sl'
                         ? t('perp-stop-loss')
                         : undefined;
-                  const why = perpRejectText(it.error, exchange);
+                  const why = protectionRejectText(it.error, exchange);
                   return label ? `${label} · ${why}` : why;
                 }),
             );

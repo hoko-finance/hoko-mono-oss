@@ -12,20 +12,39 @@ import {
 import { cn } from '@hoko/ui';
 import type { DataProvider } from '@luxalgo/vela';
 import { registerIcon } from '@luxalgo/vela';
-import { msg, registerWidgetAction } from '@luxalgo/vela/plugin';
+import {
+  msg,
+  registerNativeIndicator,
+  registerWidgetAction,
+} from '@luxalgo/vela/plugin';
 import {
   type CellSeed,
   type ChartCell,
   decodeState,
+  encodeState,
   VelaWorkspace,
 } from '@luxalgo/vela/workspace';
 import { Settings2 } from 'lucide-react';
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import {
+  lazy,
+  type ReactNode,
+  type RefObject,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { ActionHint } from '@/components/hint';
+import { MarketsAccountSelect } from '@/components/markets/markets-account-select';
+import { MarketsActivity } from '@/components/markets/markets-activity';
 import { MarketsTradeButton } from '@/components/markets/markets-topbar-controls';
+import type { WindowTradeHandle } from '@/components/markets/markets-window-trading';
 import { ChartLayoutSelect } from '@/components/perp-chart-layout-select';
 import {
   useChartLayersSync,
@@ -36,7 +55,9 @@ import {
   type AlertDialogRequest,
   PriceAlertDialog,
 } from '@/components/price-alert-dialog';
+import { PriceAlertPanelButton } from '@/components/price-alert-panel';
 import { TradeSettingsDialog } from '@/components/trade-settings-dialog';
+import { useAccountPositionsStream } from '@/hooks/use-account-stream';
 import { subscribeCandles } from '@/hooks/use-market-ws';
 import { HOST } from '@/host-edition';
 import { type MessageKey, t } from '@/i18n';
@@ -48,7 +69,7 @@ import {
   type ThemeColors,
   useChartColors,
 } from '@/lib/chart-theme';
-import { cellViewKey } from '@/lib/chart-view-state';
+import { cellViewKey, marketsScope } from '@/lib/chart-view-state';
 import { perpBaseOf } from '@/lib/coin-icon';
 import {
   directHistoryConcurrency,
@@ -56,6 +77,7 @@ import {
   withDirectHistory,
 } from '@/lib/direct-candles';
 import { displayTimeZone } from '@/lib/display-time';
+import { useExchangeAccounts } from '@/lib/exchange-accounts';
 import { exchangeName } from '@/lib/exchanges';
 import { candleChannel, restInterval } from '@/lib/market-live';
 import { dataLogoUrl } from '@/lib/markets/data-logos';
@@ -71,14 +93,32 @@ import {
   isDataVenue,
   MARKET_DATA_MAX_BARS,
 } from '@/lib/markets/data-venues';
-import { memoryMarketsState, openMarketsState } from '@/lib/markets/state';
+import {
+  type MarketsStateStore,
+  memoryMarketsState,
+} from '@/lib/markets/state';
 import { marketsTicker } from '@/lib/markets/ticker';
 import { EXTRA_VENUES } from '@/lib/markets/venues';
+import {
+  docToSave,
+  docWithEnv,
+  isDemoSymbol,
+  savedSymbolOf,
+  symbolWithEnv,
+  useMarketsTradeStore,
+  type VenueEnv,
+  venueEnvOf,
+  WATCH_ENV,
+  windowTradeKey,
+} from '@/lib/markets/window-env';
 import { PERP_TRADE_EXCHANGES } from '@/lib/perp-orders';
 import { alertEnvOf, alertPriceAt } from '@/lib/price-alerts/chart';
+import { fmtPrice } from '@/lib/price-format';
 import { baseLogoUrl } from '@/lib/symbol-logo';
+import { useTradeAccountStore } from '@/lib/trade-account-store';
 import { useDraftRisk, useLossFill } from '@/lib/trade-prefs';
 import { tradFiSessionOf } from '@/lib/trading-sessions';
+import { findChartStage } from '@/lib/vela/activity-dock';
 import { ensureArrowMarker } from '@/lib/vela/arrow-marker';
 import { AxisPlusButton } from '@/lib/vela/axis-plus-button';
 import {
@@ -116,6 +156,11 @@ import {
 import { ChartSessionMenu } from '@/lib/vela/chart-session-menu';
 import { ChartShortcuts } from '@/lib/vela/chart-shortcuts';
 import { ensureChartStudies } from '@/lib/vela/chart-studies';
+import {
+  dropChartTrading,
+  registerChartTradingLayers,
+  TRADING_NATIVES,
+} from '@/lib/vela/chart-trading';
 import { ChartVisibility } from '@/lib/vela/chart-visibility';
 import { CursorButton } from '@/lib/vela/cursor-menu';
 import type { CursorSlot } from '@/lib/vela/cursor-mode';
@@ -142,11 +187,19 @@ import {
   DrawingToolbarExtras,
   MagnetSnapRow,
 } from '@/lib/vela/drawing-toolbar-extras';
+import { markChartEscPassthrough } from '@/lib/vela/esc-passthrough';
 import {
   HIDE_KEY_ID,
   registerHideKey,
   runLastHide,
 } from '@/lib/vela/hide-menu';
+import {
+  attachHighLowHost,
+  HIGH_LOW_TYPE,
+  type HighLowHost,
+  mountHighLow,
+  registerHighLowLayer,
+} from '@/lib/vela/high-low';
 import {
   deepenDepth,
   HistoryPaging,
@@ -166,6 +219,7 @@ import {
 import { stackIndicators } from '@/lib/vela/indicator-stacking';
 import { chartLookback } from '@/lib/vela/indicator-warmup';
 import { foldIndicatorLegend } from '@/lib/vela/legend-fold';
+import { ensureLevelColorAction } from '@/lib/vela/level-color';
 import { velaFormatters, velaLocale, velaMessages } from '@/lib/vela/locale';
 import {
   ensureMaLineStyles,
@@ -178,9 +232,21 @@ import {
 } from '@/lib/vela/maximize-memory';
 import {
   ensureChartTradeActions,
+  isOrderLayerTouch,
   setHlineHandler,
 } from '@/lib/vela/order-interaction';
 import { truncPriceToTick } from '@/lib/vela/order-lines';
+import {
+  createPaneControlsReveal,
+  paneRendererOf,
+} from '@/lib/vela/pane-controls-touch';
+import { rememberPaneHeights } from '@/lib/vela/pane-heights';
+import {
+  createLedgerPaneFollower,
+  persistPaneOrder,
+} from '@/lib/vela/pane-order';
+import { attachPenPress } from '@/lib/vela/pen-press';
+import { markPendingEdit } from '@/lib/vela/pending-edits';
 import {
   ensurePlotGeometryLayer,
   PLOT_GEOMETRY_ATTR,
@@ -190,6 +256,15 @@ import {
   bindPositionDefaults,
   positionDefaultProps,
 } from '@/lib/vela/position-defaults';
+import {
+  type PlaceChart,
+  placePositionTemplate,
+} from '@/lib/vela/position-one-click';
+import {
+  type PositionOrderKind,
+  positionToolOf,
+} from '@/lib/vela/position-order';
+import { PositionOrderBarMenu } from '@/lib/vela/position-order-menu';
 import { ensurePositionRewardRisk } from '@/lib/vela/position-rr';
 import {
   ensureAlertMenuAction,
@@ -215,6 +290,8 @@ import { ShortcutsDialog } from '@/lib/vela/shortcuts-dialog';
 import {
   applyLayoutSync,
   registerChartLayouts,
+  registerMaximizeKey,
+  shareFullscreenKey,
   velaLayout,
   velaLayoutId,
 } from '@/lib/vela/split-layout';
@@ -225,6 +302,7 @@ import {
 import { installStrokeHeal } from '@/lib/vela/stroke-heal';
 import { requestSymbolSearch } from '@/lib/vela/symbol-search-request';
 import { velaTheme } from '@/lib/vela/theme';
+import { followThemeSurface } from '@/lib/vela/theme-surface';
 import {
   approxTimeframeMs,
   type ChartTimeframe,
@@ -241,7 +319,12 @@ import { attachTouchDblclickGuard } from '@/lib/vela/touch-dblclick-guard';
 import { attachTouchEditGuard } from '@/lib/vela/touch-edit-guard';
 import { ensureValuesMarksLayer } from '@/lib/vela/values-tooltip';
 import { barsToFill, shortOfView } from '@/lib/vela/view-bars';
-import { bindSymbolWatermark, mountWatermarkBrand } from '@/lib/vela/watermark';
+import {
+  bindSymbolWatermark,
+  mountWatermarkBrand,
+  setDemoWatermark,
+} from '@/lib/vela/watermark';
+import { installWebglFallback } from '@/lib/vela/webgl-fallback';
 import {
   canOpenChartWindow,
   isPopoutWindow,
@@ -256,6 +339,7 @@ import {
   usePerpDrawingFavorites,
   useUiStore,
 } from '@/stores/ui';
+import type { MarketsLayoutChartProps } from './markets-layouts';
 import { MarketsSymbolSearch } from './markets-symbol-search';
 import { venueBase } from './venue-picker';
 
@@ -263,10 +347,11 @@ import { venueBase } from './venue-picker';
  * The multi-chart 「行情」 (Markets) page's chart: one Vela workspace split
  * into up to six windows, each with its **own** venue, contract and
  * interval (the perps page's split layout keeps every cell on the traded
- * contract, see lib/vela/split-layout.ts). A watch screen: no order /
- * position lines, fills or replay; the right-click menu keeps only what
- * isn't trading — a horizontal line, a price alert (our venues), the jump
- * to the perps page.
+ * contract, see lib/vela/split-layout.ts). A window on one of our venues
+ * with an account picked trades its contract like the perps chart does
+ * (#2516, markets-window-trading.tsx); any other window only watches: a
+ * horizontal line, a price alert (our venues), the jump to the perps page.
+ * No replay and no market popover here.
  *
  * Everything else is the perps chart's own tooling (#2273), so the two
  * charts work alike: our indicators dialog, the shortcuts list (rebinds,
@@ -277,8 +362,9 @@ import { venueBase } from './venue-picker';
  * folded indicator legend, copying an indicator to the other windows.
  *
  * Built on the same pieces as the perps / options charts: our candle
- * provider over the public `/perps/candles` (live prices, never a bound
- * account's demo environment — the page needs no account), the same layout
+ * provider over the public `/perps/candles` (live prices; the demo feed on
+ * the windows of a venue whose picked account is a demo one, #2518,
+ * lib/markets/window-env.ts — the page itself needs no account), the same layout
  * table and menu (#1698), theme, locale, candle colors, studies, the body
  * menu and the alert dialog. Each venue is one registered provider, so a
  * window's symbol is `okx:BTC-USDT-PERP` / `bitget:ETH-USDT-PERP`; more
@@ -291,6 +377,9 @@ import { venueBase } from './venue-picker';
  * Persistence is Vela's own (`persist`: the whole state document — layout,
  * every window's market, drawings, indicators), written through the account
  * store (lib/markets/state.ts) so it follows the account across devices.
+ * The user keeps several such documents, the page's named layouts (#2488):
+ * one chart shows one of them for its whole life, and the page around it
+ * (markets-layouts.tsx) mounts another chart for another layout.
  * The perps chart can't use it (its contract is the page's, and a restore
  * would override it); here the windows' markets are exactly what should
  * come back.
@@ -339,6 +428,28 @@ const DATA_VENUE_LABEL = {
   futures: 'market-data-class-futures',
   index: 'market-data-class-index',
 } as const satisfies Record<ReturnType<typeof classOfDataVenue>, MessageKey>;
+
+function VenueStream({ exchange }: { exchange: ExchangeId }) {
+  useAccountPositionsStream(true, exchange);
+  return null;
+}
+
+/** The venues' environments, by the account picked for each */
+function useVenueEnvs(): Partial<Record<ExchangeId, VenueEnv>> {
+  const { data: accounts } = useExchangeAccounts();
+  const picked = useTradeAccountStore((s) => s.byExchange);
+  const viewOnly = useMarketsTradeStore((s) => s.viewOnly);
+  return useMemo(
+    () =>
+      Object.fromEntries(
+        OWN_VENUES.map((ex) => [
+          ex,
+          venueEnvOf(ex, accounts, picked[ex], viewOnly[ex] === true),
+        ]),
+      ),
+    [accounts, picked, viewOnly],
+  );
+}
 
 /** Display names (lib/exchanges lists only the venues users can bind) */
 const venueName = (ex: MarketsExchange) =>
@@ -477,7 +588,8 @@ function popoutChartOf(chart: unknown): MarketsPopout | null {
   ).market;
   if (!m?.symbol || !m.timeframe) return null;
   return {
-    symbol: m.symbol,
+    // Which environment it shows is the opening window's own business
+    symbol: savedSymbolOf(m.symbol),
     timeframe: m.timeframe,
     ...(m.session ? { session: m.session } : {}),
   };
@@ -512,11 +624,12 @@ export function marketsPopoutSearch(p: MarketsPopout): string {
 }
 
 /**
- * Live prices only: the provider names carry no `_demo` (velaProviderName).
+ * The provider a window's symbol names: a venue's live feed, or its demo one
+ * (`okx_demo`) for a demo account's windows (lib/markets/window-env.ts).
  * A data venue's id is its provider name (`md_stock`)
  */
-const providerOf = (ex: MarketsExchange) =>
-  isDataVenue(ex) ? ex : velaProviderName(ex, false);
+const providerOf = (ex: MarketsExchange, simulated = false) =>
+  isDataVenue(ex) ? ex : velaProviderName(ex, simulated && isOwnVenue(ex));
 
 const FALLBACK_SYMBOL = 'BTC-USDT-PERP';
 /** First visit: one window on BTC (m1 below); the user splits from there */
@@ -545,14 +658,43 @@ const DEFAULT_CELLS: Record<string, CellSeed> = Object.fromEntries(
 const SESSION_SUFFIX = sessionSource('');
 
 /**
+ * What a window trades, whatever its session: NONE ⇄ ETH / RTH changes the
+ * provider, not the contract or its price, and mustn't drop a draft
+ */
+const contractOf = (symbol: string | undefined) =>
+  symbol && `${sourceOf(symbol)}:${tickerOfSymbol(symbol)}`;
+
+/**
+ * Whether a window may trade: `shown` (the symbol whose candles are up) is on
+ * the contract the window is named after, and that is on the feed of the
+ * account's environment. A session switch is the same contract
+ */
+export const showsWhatItTrades = (
+  symbol: string,
+  shown: string | undefined,
+  simulated: boolean,
+): boolean =>
+  contractOf(shown) === contractOf(symbol) &&
+  isDemoSymbol(symbol) === simulated;
+
+/** A window's provider name without the session twin's suffix (`okx_demo`) */
+function sourceOf(symbol: string | undefined): string {
+  const name = (symbol ?? '').split(':', 1)[0] ?? '';
+  return name.endsWith(SESSION_SUFFIX)
+    ? name.slice(0, -SESSION_SUFFIX.length)
+    : name;
+}
+
+/**
  * `okx:BTC-USDT-PERP` → its exchange and contract; null for anything else.
  * A window in ETH / RTH sits on the venue's session-aware twin
- * (`okx_sess:AAPL-USDT-PERP`, #1950): same exchange, same contract
+ * (`okx_sess:AAPL-USDT-PERP`, #1950): same exchange, same contract. So is
+ * one on a demo account's feed (`okx_demo:…`, `isDemoSymbol` tells)
  */
 export function parseMarketsSymbol(
   s: string | undefined,
 ): { exchange: MarketsExchange; symbol: string } | null {
-  const m = /^([A-Za-z0-9_.]+):(.+)$/.exec(s ?? '');
+  const m = /^([A-Za-z0-9_.]+):(.+)$/.exec(savedSymbolOf(s ?? ''));
   if (!m?.[1] || !m[2]) return null;
   const venue = m[1].endsWith(SESSION_SUFFIX)
     ? m[1].slice(0, -SESSION_SUFFIX.length)
@@ -593,6 +735,7 @@ interface ContractFacts {
 async function fetchTicks(
   exchange: ExchangeId,
   symbols: readonly string[],
+  simulated: boolean,
 ): Promise<Map<string, ContractFacts>> {
   const out = new Map<string, ContractFacts>();
   if (symbols.length === 0) return out;
@@ -602,7 +745,7 @@ async function fetchTicks(
         query: {
           exchange,
           symbols: [...new Set(symbols)].join(','),
-          simulated: 'false',
+          simulated: simulated ? 'true' : 'false',
         },
       },
       queryInit(undefined),
@@ -649,11 +792,27 @@ function switchInterval(
   });
 }
 
-/** No internal layers on this page: every indicator is the user's */
-const NO_INTERNAL: ReadonlySet<string> = new Set();
-/** The menu's market-order and fill rows: nothing to trade or fill here */
-const noTrade = () => false;
-const noFills = () => false;
+/**
+ * The page's own layers, not the user's indicators: the high / low marks
+ * (lib/vela/high-low.ts) and the trading windows' (chart-trading.ts)
+ */
+const MARKETS_INTERNAL: ReadonlySet<string> = new Set([
+  HIGH_LOW_TYPE,
+  ...TRADING_NATIVES,
+]);
+/**
+ * The high / low layer's host key. Fixed, not per mount: Vela's
+ * persistence brings the layer back with the key it was saved under
+ */
+const HIGH_LOW_KEY = 'markets';
+/** Loaded with the first window that trades; watching needs none of it */
+const MarketsWindowTrading = lazy(async () => ({
+  default: (await import('./markets-window-trading')).MarketsWindowTrading,
+}));
+
+const always = () => true;
+/** The menu's market-order row: this page has no market popover */
+const noPopover = () => false;
 
 function createMarketsProvider(
   exchange: ExchangeId,
@@ -667,9 +826,13 @@ function createMarketsProvider(
    * are set on it, #1950)
    */
   name = providerOf(exchange),
+  /** The exchange's demo environment (window-env.ts) */
+  simulated = false,
 ): HokoVelaProvider {
   const channelOf = (s: string, iv: string) =>
-    isCandleInterval(iv) ? candleChannel(exchange, 'live', s, iv) : undefined;
+    isCandleInterval(iv)
+      ? candleChannel(exchange, simulated ? 'demo' : 'live', s, iv)
+      : undefined;
   return createHokoVelaProvider({
     name,
     displayName: exchangeName(exchange),
@@ -677,16 +840,16 @@ function createMarketsProvider(
     // Side-by-side history pages (#2411): four at once while they go to
     // the exchange, the provider's api budget otherwise
     historyConcurrency: directHistoryConcurrency(
-      { exchange, simulated: false, priceType: 'last' },
+      { exchange, simulated, priceType: 'last' },
       DEFAULT_HISTORY_CONCURRENCY,
     ),
     historyPageRows: historyPageRows({
       exchange,
-      simulated: false,
+      simulated,
       priceType: 'last',
     }),
     fetchCandles: withDirectHistory(
-      { exchange, simulated: false, priceType: 'last' },
+      { exchange, simulated, priceType: 'last' },
       async ({ symbol, interval, limit, before }) => {
         // No directIntervals: only the six shared intervals are fetched, the
         // rest derived (same as the perps chart)
@@ -699,7 +862,7 @@ function createMarketsProvider(
               symbol,
               interval,
               limit: String(limit),
-              simulated: 'false',
+              simulated: simulated ? 'true' : 'false',
               ...(before === undefined ? {} : { before: String(before) }),
             },
           },
@@ -720,7 +883,7 @@ function createMarketsProvider(
             exchange,
             symbol,
             limit: String(limit),
-            simulated: 'false',
+            simulated: simulated ? 'true' : 'false',
             ...(before === undefined ? {} : { before: String(before) }),
           },
         },
@@ -886,20 +1049,39 @@ function createDataVenueProvider(
   return provider;
 }
 
-export function MarketsChart({
-  popout,
-}: {
-  /**
-   * A popped-out window's chart (#2338): one window on it, with the
-   * workspace kept in this page's memory instead of the account's 「行情」
-   * document — two windows saving one document would overwrite each
-   * other's layout. Read once, at build
-   */
-  popout?: MarketsPopout;
-} = {}) {
+/** Either one of the account's layouts, or a popped-out window's chart */
+export type MarketsChartProps =
+  | (MarketsLayoutChartProps & { popout?: undefined })
+  | {
+      /**
+       * A popped-out window's chart (#2338): one window on it, with the
+       * workspace kept in this page's memory instead of the account's
+       * 「行情」 document — two windows saving one document would overwrite
+       * each other's layout. Read once, at build
+       */
+      popout: MarketsPopout;
+      layout?: undefined;
+      menu?: ReactNode;
+      /**
+       * Set while the chart is up: the workspace's document as it is now,
+       * what 「另存为布局」 saves (markets-popout.tsx)
+       */
+      docRef?: RefObject<(() => string) | null>;
+    };
+
+export function MarketsChart(props: MarketsChartProps) {
+  const { popout, layout, menu } = props;
+  const docRef = props.popout ? props.docRef : undefined;
   const colors = useChartColors();
   const navigate = useNavigate();
   const popoutRef = useRef(popout);
+  /** Read once, at build: another layout is another chart (markets-layouts.tsx) */
+  const layoutRef = useRef(layout);
+  /** Where this device keeps the layout's view state (folds, heights…) */
+  const viewScope = marketsScope(layout?.id ?? null);
+  /** Every window's high / low marks (lib/vela/high-low.ts) */
+  const highLowRef = useRef<HighLowHost | null>(null);
+  const highLowOn = useUiStore((s) => s.perpChartLayers.highLow);
   /**
    * A popped-out window keeps `?popout=` on what its window shows, so the
    * desktop shell reopens it on that chart next launch (it reads the URL)
@@ -910,18 +1092,22 @@ export function MarketsChart({
       void navigate({ search: next }, { replace: true });
     }
   });
+  /** Each venue's account, and so its feed (lib/markets/window-env.ts) */
+  const envs = useVenueEnvs();
+  const envsRef = useRef(envs);
+  envsRef.current = envs;
+  /** Read live: the build and the windows' callbacks outlive a render */
+  const envOf = (ex: string) =>
+    (isOwnVenue(ex) ? envsRef.current[ex] : undefined) ?? WATCH_ENV;
   const goTrade = (m: ActiveMarket) => void navigate(perpsTradeUrl(m));
   const goTradeRef = useRef(goTrade);
   goTradeRef.current = goTrade;
   const boxRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<VelaWorkspace | null>(null);
-  const providersRef = useRef<Map<MarketsExchange, HokoVelaProvider>>(
-    new Map(),
-  );
-  /** Our venues' session-aware twins (ETH / RTH windows, #1950) */
-  const sessionProvidersRef = useRef<Map<MarketsExchange, HokoVelaProvider>>(
-    new Map(),
-  );
+  /** By provider name (`providerOf`): each of our venues' live and demo feed */
+  const providersRef = useRef<Map<string, HokoVelaProvider>>(new Map());
+  /** Their session-aware twins (ETH / RTH windows, #1950), same keys */
+  const sessionProvidersRef = useRef<Map<string, HokoVelaProvider>>(new Map());
   /** Each window's session shading (#1917), refreshed as hours land */
   const shadingRef = useRef<Map<string, SessionShadingHandle>>(new Map());
   /**
@@ -941,10 +1127,11 @@ export function MarketsChart({
   };
   /** The extra venues' sources (EXTRA_VENUES), for their contract lists */
   const velaProvidersRef = useRef<Map<ExchangeId, DataProvider>>(new Map());
-  /** Registered tick sizes, per exchange × contract */
-  const tickedRef = useRef<Map<MarketsExchange, Map<string, string>>>(
-    new Map(),
-  );
+  /** Registered tick sizes, per provider name × contract */
+  const tickedRef = useRef<Map<string, Map<string, string>>>(new Map());
+  /** A window's tick size, by its Vela symbol */
+  const tickOfSymbol = (sym: string | undefined) =>
+    tickedRef.current.get(sourceOf(sym))?.get(tickerOfSymbol(sym));
   /** Each window's drawings / indicators, by its chart (the right-click menu) */
   const visibilitiesRef = useRef<Map<unknown, ChartVisibility>>(new Map());
   const [wsState, setWsState] = useState<VelaWorkspace | null>(null);
@@ -976,6 +1163,59 @@ export function MarketsChart({
    * don't reach the others as the perps chart's linked cells do)
    */
   const [activeId, setActiveId] = useState<string | null>(null);
+  /**
+   * The symbol whose candles each window is showing: Vela names the new one
+   * as soon as a switch is asked for, before its candles are in. A
+   * window trades the contract it shows (`tradeOf`), so in between it trades
+   * nothing — a price picked off BTC's axis must not go out on ETH
+   */
+  const [shown, setShown] = useState<Readonly<Record<string, string>>>({});
+  /** The windows that trade now, by chart (markets-window-trading.tsx) */
+  const tradesRef = useRef(new Map<unknown, WindowTradeHandle>());
+  const setTradeHandle = useCallback(
+    (chart: unknown, handle: WindowTradeHandle | null) => {
+      if (handle) tradesRef.current.set(chart, handle);
+      else tradesRef.current.delete(chart);
+    },
+    [],
+  );
+  /** For the drawings' menus: with no chart, whether any window trades */
+  const positionEntry = useCallback(
+    (chart?: unknown) =>
+      chart === undefined
+        ? [...tradesRef.current.values()].find((h) => h.positionOrder)
+            ?.positionOrder
+        : tradesRef.current.get(chart)?.positionOrder,
+    [],
+  );
+  const positionRefPrice = useCallback(
+    (chart: unknown) => tradesRef.current.get(chart)?.refPrice(),
+    [],
+  );
+  const positionMenu = useMemo(() => {
+    const symbolOf = (chart: unknown) =>
+      (chart as ChartCell['chart']).market.symbol;
+    const openedOn = new WeakMap<object, string | undefined>();
+    const toolOf = (chart: unknown, id: string) =>
+      positionToolOf(
+        (chart as ChartCell['chart']).drawings.all().find((d) => d.id === id),
+      );
+    return {
+      items: (chart: unknown, id: string) => {
+        const h = tradesRef.current.get(chart);
+        const tool = toolOf(chart, id);
+        openedOn.set(chart as object, symbolOf(chart));
+        return tool ? h?.positionOrder?.items(tool, h.refPrice()) : undefined;
+      },
+      pick: (chart: unknown, id: string, kind: PositionOrderKind) => {
+        const h = tradesRef.current.get(chart);
+        const tool = toolOf(chart, id);
+        // The window moved to another contract under the open menu
+        if (openedOn.get(chart as object) !== symbolOf(chart)) return;
+        if (tool) h?.positionOrder?.pick(tool, kind, false, h.refPrice());
+      },
+    };
+  }, []);
   /** Every window Vela has built (one template menu per window's chart) */
   const [cellIds, setCellIds] = useState<readonly string[]>([]);
   /** The drawing toolbar's host group (lock / hide / remove, toolbar-slot.ts) */
@@ -1020,6 +1260,14 @@ export function MarketsChart({
    * 快捷键 (Shortcuts) tab, as on the perps chart (#1820)
    */
   const shortcuts = useRef(new ChartShortcuts()).current;
+  /**
+   * The orders / positions list over the charts (markets-activity.tsx), by
+   * the list button at the foot of the drawing toolbar. Not while Vela's
+   * full screen is on: that covers the page, the list with it
+   */
+  const [activityOpen, setActivityOpen] = useState(false);
+  const closeActivity = useCallback(() => setActivityOpen(false), []);
+  const [fullscreen, setFullscreen] = useState(false);
   /** The settings dialog, and from where (the gear, or `?`) */
   const [settingsOpen, setSettingsOpen] = useState<'gear' | 'shortcuts' | null>(
     null,
@@ -1064,18 +1312,20 @@ export function MarketsChart({
   const ensureTicks = async (
     exchange: MarketsExchange,
     symbols: readonly string[],
+    simulated = envOf(exchange).simulated,
   ) => {
     // Vela's sources answer their own symbol info (tick size included)
     if (!isOwnVenue(exchange)) return new Map<string, string>();
-    let known = tickedRef.current.get(exchange);
+    const source = providerOf(exchange, simulated);
+    let known = tickedRef.current.get(source);
     if (!known) {
       known = new Map();
-      tickedRef.current.set(exchange, known);
+      tickedRef.current.set(source, known);
     }
     const missing = symbols.filter((s) => !known.has(s));
-    const facts = await fetchTicks(exchange, missing);
-    const provider = providersRef.current.get(exchange);
-    const twin = sessionProvidersRef.current.get(exchange);
+    const facts = await fetchTicks(exchange, missing, simulated);
+    const provider = providersRef.current.get(source);
+    const twin = sessionProvidersRef.current.get(source);
     const ticks = new Map<string, string>();
     for (const [s, f] of facts) {
       provider?.setTick(s, f.tick);
@@ -1088,15 +1338,15 @@ export function MarketsChart({
       // The bands and buttons follow the registered hours
       for (const h of shadingRef.current.values()) h.refresh();
       bumpSession();
+      // The high / low prices are written to the tick
+      highLowRef.current?.repaint();
     }
     return ticks;
   };
 
   /** The session twin of a window's venue (ours only), by its Vela symbol */
-  const twinOfSymbol = (sym: string | undefined) => {
-    const m = parseMarketsSymbol(sym);
-    return m ? sessionProvidersRef.current.get(m.exchange) : undefined;
-  };
+  const twinOfSymbol = (sym: string | undefined) =>
+    sessionProvidersRef.current.get(sourceOf(sym));
   /**
    * A window's underlying's hours whatever its mode (NONE included, #1953):
    * the badge, the price axis' phase and whether ETH / RTH is offered
@@ -1127,8 +1377,8 @@ export function MarketsChart({
   /** The account: the saved workspace is per account (lib/markets/state.ts) */
   const scope = useAuth().did ?? 'local';
 
-  // —— Build (once per account) ——
-  // biome-ignore lint/correctness/useExhaustiveDependencies: built once per account; later changes go through the effects below
+  // —— Build (once per account and layout) ——
+  // biome-ignore lint/correctness/useExhaustiveDependencies: built once; later changes go through the effects below
   useEffect(() => {
     const box = boxRef.current;
     if (!box) return;
@@ -1151,6 +1401,13 @@ export function MarketsChart({
     let backfillFailedAt = 0;
     /** Fingers: a tap in a window shows its view controls (#1704) */
     let cellReveal: ReturnType<typeof createCellControlsReveal> | undefined;
+    let paneReveal: ReturnType<typeof createPaneControlsReveal> | undefined;
+    /**
+     * Saves the windows' sub-pane order: a pane move doesn't mark Vela's
+     * document dirty (pane-order.ts' persistPaneOrder); set once the
+     * workspace is built
+     */
+    let paneOrderChanged = () => {};
     /** Where the crosshair is, per window: the add-alert key's price */
     let crosshair: { chart: unknown; price: number } | undefined;
 
@@ -1189,11 +1446,24 @@ export function MarketsChart({
       );
     }
     for (const ex of OWN_VENUES) {
-      providersRef.current.set(ex, createMarketsProvider(ex, providerHooks));
-      sessionProvidersRef.current.set(
-        ex,
-        createMarketsProvider(ex, providerHooks, sessionSource(providerOf(ex))),
-      );
+      // The demo feed too, registered but idle until a window is on it
+      // (window-env.ts)
+      for (const simulated of [false, true]) {
+        const name = providerOf(ex, simulated);
+        providersRef.current.set(
+          name,
+          createMarketsProvider(ex, providerHooks, name, simulated),
+        );
+        sessionProvidersRef.current.set(
+          name,
+          createMarketsProvider(
+            ex,
+            providerHooks,
+            sessionSource(name),
+            simulated,
+          ),
+        );
+      }
     }
 
     const readActive = () => {
@@ -1223,22 +1493,40 @@ export function MarketsChart({
       parseMarketsSymbol(
         (chart as { market?: { symbol?: string } }).market?.symbol,
       );
-    const tickOfChart = (chart: unknown) => {
-      const m = marketOfChart(chart);
-      return m ? tickedRef.current.get(m.exchange)?.get(m.symbol) : undefined;
-    };
+    const tickOfChart = (chart: unknown) =>
+      tickOfSymbol((chart as { market?: { symbol?: string } }).market?.symbol);
 
+    /** What Vela's Esc would cancel, per window (as on the perps chart) */
+    const escState = new Map<string, { selected: number; drafting: boolean }>();
     /** Per-window wiring, undone when Vela destroys the window */
     const cellOffs = new Map<string, (() => void)[]>();
     const attachCell = (cell: ChartCell) => {
       const c = cell.chart;
       const own: (() => void)[] = [];
+      const esc = { selected: 0, drafting: false };
+      escState.set(cell.id, esc);
+      own.push(
+        c.on('drawing:selected', ({ ids }) => {
+          esc.selected = ids.length;
+        }),
+        c.on('drawing:draft', ({ doc }) => {
+          esc.drafting = doc !== null;
+        }),
+        () => escState.delete(cell.id),
+      );
       // The right-click 「去交易」 row (ensureTradeMenuAction)
       tradeHosts.set(c, (m) => goTradeRef.current(m));
       own.push(() => tradeHosts.delete(c));
       // The right-click 「在新窗口打开」 row (ensurePopoutMenuAction)
       popoutHosts.add(c);
       own.push(() => popoutHosts.delete(c));
+      // The visible range's high / low (lib/vela/high-low.ts); a window
+      // Vela restored already has it
+      void c.ready().then(() => {
+        if (wsRef.current?.cell(cell.id)?.chart === c) {
+          mountHighLow(c, HIGH_LOW_KEY);
+        }
+      });
       // "Draw a horizontal line at X" (the perps chart's row,
       // order-interaction.ts): a plain user drawing on this window, at the
       // tick-truncated price the row shows
@@ -1259,7 +1547,7 @@ export function MarketsChart({
       own.push(
         vis.attach(
           () => [cell],
-          NO_INTERNAL,
+          MARKETS_INTERNAL,
           (onChange) => {
             const subs = [
               ws?.on('state:changed', onChange),
@@ -1280,6 +1568,8 @@ export function MarketsChart({
       const colorSync = bindVelaCandleColors(c.renderer, commitChartColorEdit);
       colorSync.apply(latestColors.current);
       colorSyncsRef.current.set(cell.id, colorSync);
+      // A layout saved under the other theme (theme-surface.ts)
+      followThemeSurface(c.renderer, velaTheme(latestColors.current));
       own.push(() => {
         colorSync.dispose();
         if (colorSyncsRef.current.get(cell.id) === colorSync)
@@ -1294,7 +1584,8 @@ export function MarketsChart({
         () =>
           (cell as unknown as { watermark?: { fit(): void } }).watermark?.fit(),
         undefined,
-        undefined,
+        // Shown on a demo account's windows (markDemo)
+        t('shell-demo'),
         (text) => {
           const m = parseMarketsSymbol(c.market.symbol);
           if (!m) return text;
@@ -1303,6 +1594,28 @@ export function MarketsChart({
             marketsTicker(m.exchange, m.symbol) + (i < 0 ? '' : text.slice(i))
           );
         },
+      );
+      const showing = () => {
+        const sym = c.market.symbol ?? '';
+        setShown((cur) =>
+          cur[cell.id] === sym ? cur : { ...cur, [cell.id]: sym },
+        );
+      };
+      void c.ready().then(() => {
+        if (wsRef.current?.cell(cell.id)?.chart === c) showing();
+      });
+      // The layers' store outlives the window's trading, not its chart
+      own.push(() => dropChartTrading(windowTradeKey(cell.id)));
+      const markDemo = () =>
+        setDemoWatermark(cell.host, isDemoSymbol(c.market.symbol));
+      markDemo();
+      own.push(
+        c.on('market:changed', () => {
+          showing();
+          markDemo();
+          // Put on a symbol by something that knows no environments
+          alignEnvRef.current(cell);
+        }),
       );
       // The settings' "contract watermark" switch, both ways with Vela's own
       // (watermark.ts): only the large text goes
@@ -1340,7 +1653,7 @@ export function MarketsChart({
             from,
             approxTimeframeMs(parsed.spec),
             Date.now(),
-            chartLookback(c, NO_INTERNAL),
+            chartLookback(c, MARKETS_INTERNAL),
           )
         )
           return;
@@ -1478,8 +1791,7 @@ export function MarketsChart({
       own.push(
         hookCellSession(cell, {
           source: (cl) => {
-            const m = parseMarketsSymbol(cl.chart.market.symbol);
-            return m ? providerOf(m.exchange) : '';
+            return sourceOf(cl.chart.market.symbol);
           },
           depthOf: (_cl, mode) => {
             const parsed = fromVelaTf(c.market.timeframe ?? '');
@@ -1496,8 +1808,7 @@ export function MarketsChart({
           onSwitched: () => bumpSession(),
           // Vela's built-in venues, forex / futures / indices: no twin
           locked: (cl) => {
-            const m = parseMarketsSymbol(cl.chart.market.symbol);
-            return !m || !sessionProvidersRef.current.has(m.exchange);
+            return !twinOfSymbol(cl.chart.market.symbol);
           },
         }),
         attachMarketBadge(cell, { clockOf: clockOfSymbol }),
@@ -1557,8 +1868,8 @@ export function MarketsChart({
       // —— The perps chart's own tooling, per window ——
       // Indicator legend folded into "˅ N" (legend-fold.ts), each window's
       // last fold remembered on the device; so is a maximized pane
-      foldIndicatorLegend(cell, { key: cellViewKey('markets', cell.id) });
-      own.push(rememberMaximizedPane(c, cellViewKey('markets', cell.id)));
+      foldIndicatorLegend(cell, { key: cellViewKey(viewScope, cell.id) });
+      own.push(rememberMaximizedPane(c, cellViewKey(viewScope, cell.id)));
       // Favorite tools and saved templates: Vela keeps both in memory only,
       // the store is the copy that persists (restore before listening:
       // Vela's setters emit)
@@ -1623,7 +1934,7 @@ export function MarketsChart({
         // Indicators above the candles: raise each one as it lands
         c.on('indicator:added', () => {
           if (useUiStore.getState().perpIndicatorsAboveCandles === true) {
-            stackIndicators(c, true, NO_INTERNAL);
+            stackIndicators(c, true, MARKETS_INTERNAL);
           }
         }),
         // The add-alert key's price: the crosshair on this price pane
@@ -1639,6 +1950,26 @@ export function MarketsChart({
       const controls = cellControlsOf(cell);
       if (cellReveal && controls)
         own.push(cellReveal.attachCell(cell.host, controls));
+      // A pane's own buttons on a finger's tap
+      // (pane-controls-touch.ts)
+      const paneRenderer = paneRendererOf(c);
+      if (paneReveal && paneRenderer) own.push(paneReveal.attach(paneRenderer));
+      // Sub-pane order (pane-order.ts): a move is saved (the document's
+      // ledgers are written in pane order), and a restored window's panes
+      // are put back in its ledger's order as they mount — our own studies
+      // mount theirs last otherwise. Followed from the window's creation:
+      // Vela builds it from its saved ledger
+      own.push(
+        c.on('pane:moved', () => paneOrderChanged()),
+        c.on('indicator:moved', () => paneOrderChanged()),
+      );
+      const follower = createLedgerPaneFollower(c);
+      own.push(() => follower.dispose());
+      follower.follow();
+      // The heights the panes were dragged to, kept on this device (not in
+      // Vela's document, pane-heights.ts), back as the panes mount
+      const heights = rememberPaneHeights(c, cellViewKey(viewScope, cell.id));
+      own.push(() => heights.dispose());
       cellOffs.set(cell.id, own);
     };
     const detachCell = (id: string) => {
@@ -1646,7 +1977,7 @@ export function MarketsChart({
       cellOffs.delete(id);
     };
 
-    const build = (state: Awaited<ReturnType<typeof openMarketsState>>) => {
+    const build = (state: MarketsStateStore) => {
       // Studies (#1715) and our layouts (#1698) must be in Vela's
       // registries before the workspace restores a saved document
       ensureChartStudies();
@@ -1658,10 +1989,13 @@ export function MarketsChart({
       ensureTradeMenuAction();
       ensurePopoutMenuAction();
       ensureChartTradeActions();
+      // The trading windows' layers (markets-window-trading.tsx)
+      registerChartTradingLayers();
       ensureAlertMenuAction();
       // The legend row's copy button (#1719): restored indicators' rows
       // render during construction
       ensureIndicatorCopyAction();
+      ensureLevelColorAction();
       // Our arrow marker tool: saved drawings of it are restored during
       // construction (arrow-marker.ts)
       ensureArrowMarker();
@@ -1678,13 +2012,30 @@ export function MarketsChart({
       // their spec by then, or a saved dashed line comes back solid and the
       // rows are missing from its settings (ma-line-style.ts)
       primeMaLineStyles();
+      // The high / low layer, registered before the workspace: Vela's
+      // persistence brings it back inside the constructor. Its marks follow
+      // the perps chart's 「最高/最低价」 setting and the window's tick
+      registerHighLowLayer(registerNativeIndicator);
+      const highLow = attachHighLowHost(HIGH_LOW_KEY, (symbol) => {
+        if (!useUiStore.getState().perpChartLayers.highLow) return null;
+        const tick = tickOfSymbol(symbol);
+        return {
+          fmt: (price) => fmtPrice(price, tick),
+          color: latestColors.current.text,
+        };
+      });
+      highLowRef.current = highLow;
+      offs.push(() => {
+        highLow.detach();
+        if (highLowRef.current === highLow) highLowRef.current = null;
+      });
       const seed = popoutRef.current;
       ws = new VelaWorkspace(box, {
         layout: velaLayoutId(DEFAULT_GRID),
         cells: seed
           ? {
               m1: {
-                symbol: seed.symbol,
+                symbol: symbolWithEnv(seed.symbol, (ex) => envOf(ex).simulated),
                 timeframe: seed.timeframe,
                 ...(seed.session ? { session: seed.session } : {}),
               },
@@ -1692,10 +2043,10 @@ export function MarketsChart({
           : DEFAULT_CELLS,
         providers: Object.fromEntries([
           ...[...providersRef.current].map(
-            ([ex, p]) => [providerOf(ex), () => p] as const,
+            ([name, p]) => [name, () => p] as const,
           ),
           ...[...sessionProvidersRef.current].map(
-            ([ex, p]) => [sessionSource(providerOf(ex)), () => p] as const,
+            ([name, p]) => [sessionSource(name), () => p] as const,
           ),
           ...[...velaProviders].map(
             ([ex, p]) => [providerOf(ex), () => p] as const,
@@ -1728,7 +2079,18 @@ export function MarketsChart({
         // Vela's own persistence, written through the account store
         // (lib/markets/state.ts): the document follows the account
         persist: STORAGE_KEY,
-        storage: state.storage,
+        // Saved on live names, opened on each venue's current environment
+        // (window-env.ts)
+        storage: {
+          get: (key) => {
+            const raw = state.storage.get(key);
+            return raw === null
+              ? null
+              : docWithEnv(raw, (ex) => envOf(ex).simulated);
+          },
+          set: (key, value) =>
+            state.storage.set(key, docToSave(value, TRADING_NATIVES)),
+        },
         autofocus: false,
         // A bare letter would open Vela's symbol search, which our provider
         // can't serve (it lists no contracts): the contract picker in the
@@ -1739,6 +2101,13 @@ export function MarketsChart({
       wsRef.current = ws;
       if (import.meta.env.DEV) Object.assign(window, { __hokoMarketsVela: ws });
       const w = ws;
+      // Asked for, not read from the store: Vela writes there half a second
+      // after an edit, and not at all before the first one
+      if (docRef)
+        docRef.current = () =>
+          docToSave(encodeState(w.getState()), TRADING_NATIVES);
+      // Each window's indicators saved in its sub-pane order (pane-order.ts)
+      paneOrderChanged = persistPaneOrder(w);
       // Vela re-registers its built-in indicators in every chart it builds:
       // the moving averages' line width / style back (ma-line-style.ts)
       ensureMaLineStyles();
@@ -1747,8 +2116,13 @@ export function MarketsChart({
 
       cellReveal = createCellControlsReveal(window, {
         enabled: () => w.layout.cells.length > 1,
+        claimed: isOrderLayerTouch,
       });
       offs.push(() => cellReveal?.dispose());
+      paneReveal = createPaneControlsReveal(window, {
+        claimed: isOrderLayerTouch,
+      });
+      offs.push(() => paneReveal?.dispose());
       for (const cell of w.cells()) attachCell(cell);
       setCellIds(w.cells().map((c) => c.id));
       // A window's price alert at a price (our venues; the menu row and ⌥A)
@@ -1767,7 +2141,12 @@ export function MarketsChart({
             mode: 'create',
             scope: {
               exchange: m.exchange,
-              env: alertEnvOf(false),
+              // The feed the price was read off (window-env.ts)
+              env: alertEnvOf(
+                isDemoSymbol(
+                  (chart as { market?: { symbol?: string } }).market?.symbol,
+                ),
+              ),
               symbol: m.symbol,
             },
             target: { kind: 'price', price },
@@ -1794,6 +2173,21 @@ export function MarketsChart({
         }),
       );
       setWsState(w);
+      offs.push(
+        w.on('fullscreen:changed', ({ on }) => setFullscreen(on)),
+        () => setFullscreen(false),
+      );
+      // An Esc Vela has nothing to cancel with goes to the page, which
+      // closes the orders / positions list (esc-passthrough.ts)
+      const onEsc = (ev: KeyboardEvent) => {
+        if (ev.key !== 'Escape') return;
+        const busy =
+          w.keymap.activeScope === 'dialog' ||
+          [...escState.values()].some((e) => e.drafting || e.selected > 0);
+        markChartEscPassthrough(ev, busy);
+      };
+      box.addEventListener('keydown', onEsc, true);
+      offs.push(() => box.removeEventListener('keydown', onEsc, true));
       // Our indicators dialog, opened on the window whose button / `/` it was
       offs.push(
         onIndicatorOverride({
@@ -1812,13 +2206,13 @@ export function MarketsChart({
       setToolbarSlot(mountToolbarSlot(box));
       // Its hooks into Vela: arrow marker under Arrows, the measure tip,
       // snap to indicators, lock indicators (toolbar-extensions.ts)
-      const dtbExt = attachToolbarExtensions(w, box, NO_INTERNAL);
+      const dtbExt = attachToolbarExtensions(w, box, MARKETS_INTERNAL);
       offs.push(dtbExt.dispose);
       setMagnetRow(dtbExt.magnetRow);
       setCursorSlot(dtbExt.cursorSlot);
       // The maximized window survives a refresh (#1763, maximize-memory.ts),
       // kept apart from the perps grid's
-      const cellMaximize = rememberMaximizedCell(w, undefined, 'markets');
+      const cellMaximize = rememberMaximizedCell(w, undefined, viewScope);
       offs.push(cellMaximize.dispose);
       cellMaximize.restore();
       // New position drawings start from the trade settings' balance /
@@ -1854,10 +2248,11 @@ export function MarketsChart({
         }
         openAlertAt(crosshair.price, chart);
       };
-      // No ⌥Enter maximize (the perps chart's registerMaximizeKey): this top
-      // bar keeps Vela's fullscreen button, which binds ⌥Enter itself; each
-      // window's own maximize button stays
       offs.push(
+        // ⌥Enter: the active window over the grid and back; with a single
+        // window, full screen (the top bar's button does that either way)
+        registerMaximizeKey(w),
+        shareFullscreenKey(w),
         registerHideKey(w.keymap, () => {
           const v = visibilitiesRef.current.get(w.active.chart);
           if (v) runLastHide(v, false);
@@ -1872,7 +2267,17 @@ export function MarketsChart({
           // On the active window, as the top bar's interval picker
           onTimeframe: (tf) => changeIntervalRef.current(tf as ChartTimeframe),
         }),
-        bindTemplateActions(w, w.i18n),
+        bindTemplateActions(w, w.i18n, {
+          // A position template's key: one click places it (#2117), by the
+          // window's own stop distance and leverage
+          place: (chart, type, settings) =>
+            placePositionTemplate(
+              chart as unknown as PlaceChart,
+              type,
+              settings,
+              tradesRef.current.get(chart)?.positionOneClick,
+            ),
+        }),
         watchStyleMenuRemovals(),
         // `?` and the ⌨ open our list (it can rebind) over Vela's read-only one
         w.keymap.register({
@@ -1905,12 +2310,15 @@ export function MarketsChart({
           setCellIds(w.cells().map((c) => c.id));
         }),
         w.on('cell:active', () => readActive()),
-        w.on('layout:changed', ({ layout }) => {
-          const id = layout.replace(/^hoko-/, '');
+        w.on('layout:changed', ({ layout: to }) => {
+          const id = to.replace(/^hoko-/, '');
           if (isChartGrid(id)) setGrid(id);
         }),
         installOptionKeyFix(w.keymap, w.root),
         installStrokeHeal(w.root),
+        // Three windows of six are more WebGL charts than Safari keeps: the
+        // ones it drops draw on with canvas-2d (webgl-fallback.ts)
+        installWebglFallback(w),
         bindShortcutPrefs(w, () =>
           setHideShortcut(
             w.keymap.bindings().find((b) => b.id === HIDE_KEY_ID)?.display[0],
@@ -1922,6 +2330,8 @@ export function MarketsChart({
         attachTouchDblclickGuard(box),
         attachTouchEditGuard(box),
         attachDpopTouchTips(box),
+        // A pen's tap on the view buttons
+        attachPenPress(box),
         enhanceDrawingSettings(box),
         liftDialogHintTips(box),
         foldIndicatorPicker(
@@ -1952,10 +2362,11 @@ export function MarketsChart({
     // tick sizes of its windows, so their price axes open with the
     // contract's decimals (Vela caches a symbol's info on first load)
     void (async () => {
-      const state = popoutRef.current
+      const own = layoutRef.current;
+      const state = !own
         ? memoryMarketsState()
-        : await openMarketsState({
-            scope,
+        : await own.open({
+            workspace: () => ws,
             onFailure: (f) => {
               if (f !== 'rejected' || toldRejected) return;
               if (!ws) {
@@ -1971,6 +2382,7 @@ export function MarketsChart({
         return;
       }
       disposeState = state.dispose;
+      own?.onOpened(state);
       const saved = savedSymbols(state.initial);
       const byExchange = new Map<MarketsExchange, string[]>();
       for (const s of [
@@ -1990,6 +2402,11 @@ export function MarketsChart({
       await Promise.all(
         [...byExchange].map(([ex, syms]) => ensureTicks(ex, syms)),
       );
+      // The accounts may have come in meanwhile and moved a venue to its
+      // demo feed: its own tick sizes (the known ones aren't asked again)
+      await Promise.all(
+        [...byExchange].map(([ex, syms]) => ensureTicks(ex, syms)),
+      );
       if (!disposed) build(state);
     })();
 
@@ -1998,6 +2415,7 @@ export function MarketsChart({
       for (const off of offs) off();
       for (const id of [...cellOffs.keys()]) detachCell(id);
       setWsState(null);
+      if (docRef) docRef.current = null;
       ws?.destroy();
       // After the workspace: its last state:changed save is flushed
       disposeState?.();
@@ -2008,6 +2426,7 @@ export function MarketsChart({
       setMagnetRow(null);
       setCursorSlot(null);
       setCellIds([]);
+      setShown({});
       setActiveId(null);
       providersRef.current.clear();
       sessionProvidersRef.current.clear();
@@ -2015,6 +2434,42 @@ export function MarketsChart({
       tickedRef.current.clear();
     };
   }, [scope]);
+
+  // —— A venue's account changed environment, or a window joined: put its
+  // windows on that feed, contract, interval and drawings as they are ——
+  const alignEnv = (cell: ChartCell) => {
+    const ws = wsRef.current;
+    const onEnv = (sym: string) =>
+      symbolWithEnv(sym, (ex) => envOf(ex).simulated);
+    const from = cell.chart.market.symbol ?? '';
+    const m = parseMarketsSymbol(from);
+    if (!m || !isOwnVenue(m.exchange)) return;
+    // Already there: still ask for a tick size it doesn't have (a failed
+    // request; the accounts arriving while the first one was under way)
+    if (onEnv(from) === from) {
+      if (!tickOfSymbol(from)) void ensureTicks(m.exchange, [m.symbol]);
+      return;
+    }
+    void ensureTicks(m.exchange, [m.symbol]).then(() => {
+      // The window may have moved on meanwhile
+      if (wsRef.current !== ws || ws?.cell(cell.id) !== cell) return;
+      const now = cell.chart.market.symbol ?? '';
+      if (onEnv(now) !== now) cell.setSymbol(onEnv(now));
+    });
+  };
+  const alignEnvRef = useRef(alignEnv);
+  alignEnvRef.current = alignEnv;
+  const demoVenues = OWN_VENUES.filter((ex) => envs[ex]?.simulated).join();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: demoVenues / cellIds / wsState say when; the windows are read live
+  useEffect(() => {
+    for (const cell of wsRef.current?.cells() ?? []) alignEnvRef.current(cell);
+  }, [demoVenues, cellIds, wsState]);
+
+  // —— The high / low marks: the setting and the text color ——
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the host reads both when it repaints
+  useEffect(() => {
+    highLowRef.current?.repaint();
+  }, [highLowOn, colors]);
 
   // —— Theme and candle colors ——
   useEffect(() => {
@@ -2025,6 +2480,8 @@ export function MarketsChart({
     applyCandleColorsAll([...colorSyncsRef.current.values()], colors, () =>
       ws.setTheme(velaTheme(colors)),
     );
+    for (const cell of ws.cells())
+      followThemeSurface(cell.chart.renderer, velaTheme(colors));
   }, [colors]);
 
   // —— Favorite tools / templates changed elsewhere (the server's copy, the
@@ -2048,7 +2505,7 @@ export function MarketsChart({
   // biome-ignore lint/correctness/useExhaustiveDependencies: as above
   useEffect(() => {
     for (const cell of wsRef.current?.cells() ?? [])
-      stackIndicators(cell.chart, indicatorsAbove, NO_INTERNAL);
+      stackIndicators(cell.chart, indicatorsAbove, MARKETS_INTERNAL);
   }, [cellIds, indicatorsAbove]);
 
   // —— The watermark's "contract · interval" (the settings' switch) ——
@@ -2073,9 +2530,9 @@ export function MarketsChart({
     if (wsRef.current !== ws) return;
     // A window in ETH / RTH stays in it on a contract that has the same
     // switch (as the perps chart keeps a cell's provider); else NONE
-    const own = providerOf(exchange);
+    const own = providerOf(exchange, envOf(exchange).simulated);
     const hours =
-      sessionProvidersRef.current.get(exchange)?.sessionOf(symbol) ?? null;
+      sessionProvidersRef.current.get(own)?.sessionOf(symbol) ?? null;
     const keep = mode !== 'none' && hours !== null && hasDistinctRth(hours);
     const next = `${keep ? sessionSource(own) : own}:${symbol}`;
     if (cell.symbol !== next) cell.setSymbol(next);
@@ -2091,6 +2548,8 @@ export function MarketsChart({
     const ws = wsRef.current;
     if (!ws) return;
     switchInterval(ws.active.chart, tf, depthOfChart(ws.active.chart));
+    // Now, not once the bars are in: see markPendingEdit
+    markPendingEdit(ws);
     setInterval_(tf);
   };
   changeIntervalRef.current = changeInterval;
@@ -2116,6 +2575,8 @@ export function MarketsChart({
     ? visibilitiesRef.current.get(activeCell.chart)
     : undefined;
   const box = boxRef.current;
+  const stage = wsState && box ? findChartStage(box) : null;
+  const frame = box?.offsetParent;
 
   return (
     <>
@@ -2131,19 +2592,39 @@ export function MarketsChart({
           '[&_[data-part=positioner]]:z-(--z-index)',
           // No icon → hide the initial-letter placeholder (#964)
           '[&_.vela-sl-avatar:not(:has(img))]:hidden!',
+          // The orders / positions list over the charts, and its button at
+          // the foot of the drawing toolbar (same as the perps chart)
+          '[&_[data-hoko-covered]_.vela-ws-splitter]:z-19!',
+          // The pointer over an order line / × of any window (the perps
+          // chart's rules; attachOrderDrag writes the attribute on the cell)
+          '[&_[data-order-hover=close]_*]:cursor-pointer! [&_[data-order-hover=drag]_*]:cursor-grabbing! [&_[data-order-hover=label]_*]:cursor-pointer! [&_[data-order-hover=line]_*]:cursor-ns-resize!',
+          "[&_.vela-dtb:not([data-collapsed='1'])>.hoko-vela-dtb-slot:has([data-hoko-dtb-end])+.vela-dtb-collapse]:mt-0!",
         )}
       />
+      {activityOpen && !fullscreen && stage && frame instanceof HTMLElement ? (
+        <MarketsActivity
+          stage={stage}
+          frame={frame}
+          onPick={(ex, symbol) => {
+            if (isOwnVenue(ex)) void showOnActive(ex, symbol);
+          }}
+          onClose={closeActivity}
+        />
+      ) : null}
       {wsState ? (
         <ChartBodyMenu
           ws={wsState}
           visibility={(chart) => visibilitiesRef.current.get(chart)}
           refocus={refocus}
-          quickTrade={noTrade}
-          hasFills={noFills}
+          quickTrade={noPopover}
+          // A window that trades nothing has no fills to show or hide
+          hasFills={(chart) => {
+            const h = tradesRef.current.get(chart);
+            return h ? h.hasFills : false;
+          }}
         />
       ) : null}
-      {/* The drawing toolbar's lock / hide / remove, on the active window
-          (no "positions and orders": nothing is traded here) */}
+      {/* The drawing toolbar's lock / hide / remove, on the active window */}
       {toolbarSlot && activeVisibility
         ? createPortal(
             <DrawingToolbarExtras
@@ -2151,7 +2632,10 @@ export function MarketsChart({
               visibility={activeVisibility}
               refocus={refocus}
               hideShortcut={hideShortcut}
-              trading={false}
+              activity={{
+                open: activityOpen,
+                onToggle: () => setActivityOpen((v) => !v),
+              }}
             />,
             toolbarSlot.el,
           )
@@ -2205,6 +2689,18 @@ export function MarketsChart({
           keymap={wsState.keymap}
           i18n={wsState.i18n}
           refocus={refocus}
+          position={positionMenu}
+        />
+      ) : null}
+      {/* A position drawing's order button on its floating bar (#2077) */}
+      {wsState && box ? (
+        <PositionOrderBarMenu
+          ws={wsState}
+          box={box}
+          entry={positionEntry}
+          refPrice={positionRefPrice}
+          enabled={always}
+          touchLayout={false}
         />
       ) : null}
       {/* NONE / ETH / RTH (#1919): one per window, in its own axis corner,
@@ -2215,11 +2711,7 @@ export function MarketsChart({
             const cell = wsState.cell(id);
             if (!cell) return null;
             const sym = cell.chart.market.symbol ?? '';
-            const m = parseMarketsSymbol(sym);
-            const hours =
-              m && sessionProvidersRef.current.has(m.exchange)
-                ? clockOfSymbol(sym)
-                : null;
+            const hours = clockOfSymbol(sym);
             if (!hours || !hasDistinctRth(hours)) return null;
             return (
               <ChartSessionMenu
@@ -2237,17 +2729,78 @@ export function MarketsChart({
             );
           })
         : null}
-      {/* Price axis ⊕ (#1053) on every window: draw a line, add an alert
-          (our venues) — no order rows, nothing is traded here. Each reads
-          its window's plot geometry (plot-geometry.ts) */}
+      {/* A fill or a close elsewhere shows at once, not on the next poll: one
+          subscription per venue, not per window */}
+      {OWN_VENUES.map((ex) =>
+        envs[ex]?.accountId ? <VenueStream key={ex} exchange={ex} /> : null,
+      )}
+      {/* Every window: its trading when its venue has an account to trade on
+          (markets-window-trading.tsx, the price axis ⊕ included), else only
+          the ⊕ (#1053) with the line and the alert */}
       {wsState
         ? cellIds.map((id) => {
             const cell = wsState.cell(id);
             if (!cell) return null;
-            const m = parseMarketsSymbol(cell.chart.market.symbol);
-            const tick = m
-              ? tickedRef.current.get(m.exchange)?.get(m.symbol)
-              : undefined;
+            const sym = cell.chart.market.symbol;
+            const m = parseMarketsSymbol(sym);
+            const tick = tickOfSymbol(sym);
+            const onDrawHline = (price: number) => {
+              const c = wsRef.current?.cell(id)?.chart;
+              const time = c?.getVisibleRange()?.to;
+              if (!c || time === undefined || !(price > 0)) return;
+              c.drawings.add('hline', {
+                anchors: [
+                  {
+                    time,
+                    price: Number(truncPriceToTick(price, tick) ?? price),
+                  },
+                ],
+              });
+            };
+            const onAddAlert = (price: number) => {
+              const c = wsRef.current?.cell(id)?.chart;
+              if (c) openAlertRef.current(price, c);
+            };
+            const own = m && isOwnVenue(m.exchange) ? m.exchange : undefined;
+            const env = own ? envs[own] : undefined;
+            // On the feed of its account's environment, and showing it
+            if (
+              m &&
+              own &&
+              env?.accountId &&
+              sym !== undefined &&
+              showsWhatItTrades(sym, shown[id], env.simulated)
+            ) {
+              return (
+                <Suspense
+                  key={`${id}|${own}|${env.accountId}|${env.simulated}|${m.symbol}`}
+                  fallback={null}
+                >
+                  <MarketsWindowTrading
+                    cell={cell}
+                    exchange={own}
+                    simulated={env.simulated}
+                    symbol={m.symbol}
+                    tick={tick}
+                    colors={colors}
+                    hours={specOfSymbol(sym)}
+                    // `sym`, not the chart's symbol read live: Vela names the
+                    // next contract before this window stops trading this one
+                    latestTick={() =>
+                      (isSessionSymbol(sym)
+                        ? sessionProvidersRef.current
+                        : providersRef.current
+                      )
+                        .get(sourceOf(sym))
+                        ?.latestTick(m.symbol)
+                    }
+                    onHandle={setTradeHandle}
+                    onDrawHline={onDrawHline}
+                    onAddAlert={onAddAlert}
+                  />
+                </Suspense>
+              );
+            }
             return (
               <AxisPlusButton
                 key={id}
@@ -2258,27 +2811,8 @@ export function MarketsChart({
                 tick={tick}
                 touchSource={cell.chart.renderer}
                 onPick={() => {}}
-                onDrawHline={(price) => {
-                  const c = wsRef.current?.cell(id)?.chart;
-                  const time = c?.getVisibleRange()?.to;
-                  if (!c || time === undefined || !(price > 0)) return;
-                  c.drawings.add('hline', {
-                    anchors: [
-                      {
-                        time,
-                        price: Number(truncPriceToTick(price, tick) ?? price),
-                      },
-                    ],
-                  });
-                }}
-                {...(m && isOwnVenue(m.exchange)
-                  ? {
-                      onAddAlert: (price: number) => {
-                        const c = wsRef.current?.cell(id)?.chart;
-                        if (c) openAlertRef.current(price, c);
-                      },
-                    }
-                  : {})}
+                onDrawHline={onDrawHline}
+                {...(own ? { onAddAlert } : {})}
               />
             );
           })
@@ -2312,6 +2846,7 @@ export function MarketsChart({
       {slot
         ? createPortal(
             <>
+              {menu}
               <MarketsSymbolSearch
                 active={active}
                 ownVenues={OWN_VENUES}
@@ -2345,20 +2880,39 @@ export function MarketsChart({
         ? createPortal(
             <>
               {isOwnVenue(active.exchange) ? (
-                <ActionHint
-                  text={t('markets-trade-hint', {
-                    exchange: exchangeName(active.exchange),
-                    symbol: marketsTicker(active.exchange, active.symbol),
-                  })}
-                >
-                  <MarketsTradeButton
-                    label={t('markets-trade')}
-                    onClick={() => goTrade(active)}
-                  />
-                </ActionHint>
+                <>
+                  <MarketsAccountSelect exchange={active.exchange} />
+                  <ActionHint
+                    text={t('markets-trade-hint', {
+                      exchange: exchangeName(active.exchange),
+                      symbol: marketsTicker(active.exchange, active.symbol),
+                    })}
+                  >
+                    <MarketsTradeButton
+                      label={t('markets-trade')}
+                      onClick={() => goTrade(active)}
+                    />
+                  </ActionHint>
+                </>
               ) : null}
-              {/* The perps chart's gear: the same settings dialog, its chart
-                  display and shortcuts only (nothing is traded here) */}
+              {/* The account's price alerts, the active window's contract
+                  first (the perps chart's panel; a row opens the perps page,
+                  where the alert is drawn) */}
+              <PriceAlertPanelButton
+                boxed
+                current={
+                  isOwnVenue(active.exchange)
+                    ? {
+                        exchange: active.exchange,
+                        env: alertEnvOf(envOf(active.exchange).simulated),
+                        symbol: active.symbol,
+                      }
+                    : undefined
+                }
+                tick={tickOfSymbol(activeCell?.chart.market.symbol)}
+                timeframe={interval}
+              />
+              {/* The perps chart's gear: the same settings dialog */}
               <ActionHint text={t('perp-chart-settings')}>
                 <button
                   type='button'
@@ -2380,7 +2934,6 @@ export function MarketsChart({
             sheet: false,
             visibility: activeVisibility,
             shortcuts,
-            trading: false,
           }}
           onClose={() => {
             const from = settingsOpen;

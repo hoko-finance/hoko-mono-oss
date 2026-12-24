@@ -6,7 +6,10 @@ import type {
 } from '@hoko/schemas';
 import type { ComponentType } from 'react';
 import type { PriceLevel } from '@/lib/chart-overlays';
-import type { DraggableOrderSource } from '@/lib/vela/order-lines';
+import type {
+  DraggableOrderSource,
+  OrderLineModel,
+} from '@/lib/vela/order-lines';
 import type { ChartTimeframe } from '@/lib/vela/timeframes';
 
 /**
@@ -54,6 +57,12 @@ export interface PerpTvChartProps {
    */
   orders?: readonly (DraggableOrderSource &
     Pick<Partial<ActivityOrder>, 'perpTpsl'>)[];
+  /**
+   * Orders the exchange placed for a triggered limit TP / SL that still rest
+   * unfilled (`triggeredTpslInputs`): not in `orders`, merged with them as
+   * read-only and labeled by their leg, same as the basic chart
+   */
+  triggeredOrders?: readonly OrderLineModel[];
   /**
    * Plan orders for the current account and contract (chartPlanOrders has
    * already dropped reduce-only ones, #1051)

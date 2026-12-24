@@ -222,6 +222,19 @@ describe('perp digest (same key with a new payload must 409; legitimate retries 
     );
   });
 
+  test('plan orders: the TTL enters the digest, omitted leaves it as before', () => {
+    const plan = {
+      ...order,
+      triggerPrice: '1',
+      triggerSource: 'mark',
+      execution: 'market',
+    };
+    expect(perpPlanOrderDigestInput({ ...plan, ttlMinutes: 15 })).not.toBe(
+      perpPlanOrderDigestInput(plan),
+    );
+    expect(perpPlanOrderDigestInput(plan)).not.toContain('ttlMinutes');
+  });
+
   test('market orders ignore ttlMinutes (same pass-through rule as price / timeInForce)', () => {
     // The schema's refine already rejects market + ttl, but the digest must
     // follow the **pass-through basis**: missing this, `market` and

@@ -1,0 +1,3 @@
+ALTER TABLE "hoko"."perp_plan_order_requests" ADD COLUMN "ttl_minutes" integer;--> statement-breakpoint
+ALTER TABLE "hoko"."perp_plan_order_requests" ADD COLUMN "ttl_settled_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "perp_plan_order_requests_ttl_idx" ON "hoko"."perp_plan_order_requests" USING btree ("created_at") WHERE "hoko"."perp_plan_order_requests"."ttl_minutes" is not null and "hoko"."perp_plan_order_requests"."ttl_settled_at" is null;

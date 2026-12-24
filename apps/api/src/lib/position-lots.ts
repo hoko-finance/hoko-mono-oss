@@ -22,7 +22,11 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
+  lte,
+  max,
   ne,
+  notExists,
   notInArray,
   or,
   sql,
@@ -231,6 +235,14 @@ export interface ProjectionLot {
   templateId?: string | null;
   openFillId?: string | null;
   simulated?: boolean;
+  /**
+   * Opened from a late fill (projectFills' `lateFills`) although the ledger
+   * already held a lot opened after it on this contract. Reconcile may have
+   * settled the ledger past this fill, so the lot may stand for nothing: if
+   * the snapshot doesn't show it, reconcileAgainstSnapshot drops it instead
+   * of force-closing it
+   */
+  overtaken?: boolean;
 }
 
 /** One close attribution row */
@@ -293,6 +305,11 @@ export interface ProjectionResult {
    * as a fill write-off.
    */
   reclaimed?: { closeId: string; remainingQty: number }[];
+  /**
+   * Overtaken lots the snapshot doesn't show (ids): deleted without a close
+   * row, their fill marked `lots_skipped_at` so it isn't projected again
+   */
+  droppedLotIds?: string[];
 }
 
 /**
@@ -318,6 +335,12 @@ export interface ReconciledClose {
   lotEntryFee: number;
   lotFeeCurrency: string | null;
   simulated: boolean;
+  /**
+   * Source of the offset lot. Only read for late fills (see projectFills'
+   * `lateFills`): a genesis stands for a position older than its opened_at,
+   * a real lot doesn't. Absent = treated as a real lot
+   */
+  lotSource?: ProjectionLot['source'];
 }
 
 /**
@@ -332,6 +355,19 @@ export function qtyTolerance(total: number): number {
 }
 
 /**
+ * A real lot opened after the fill (projectFills' `lateFills`): that fill
+ * can't have closed it. A genesis never counts as "after" — its opened_at is
+ * when the ledger noticed a position, not when it was opened
+ */
+function openedAfter(
+  source: ProjectionLot['source'],
+  openedAt: number,
+  fillTs: number,
+): boolean {
+  return source !== 'genesis' && openedAt > fillTs;
+}
+
+/**
  * FIFO order: open time ascending, ties within the same ms broken by id
  * (otherwise consumption order would vary between runs)
  */
@@ -342,6 +378,33 @@ function fifoOrder(a: ProjectionLot, b: ProjectionLot): number {
 /**
  * Prorate: `total` covers `whole` qty; take the share for `part`
  */
+/**
+ * Append a close row, merging it into the one this fill already has on the
+ * same lot. The two steps of projectFills can both land on one lot (part of
+ * it force-closed by reconcile, the rest still open), and the table takes one
+ * row per (lot, fill): the second insert would be dropped without a word
+ */
+function addClose(closes: ProjectionClose[], c: ProjectionClose): void {
+  const same = closes.find(
+    (x) => x.lotId === c.lotId && x.closeFillId === c.closeFillId,
+  );
+  if (!same) {
+    closes.push(c);
+    return;
+  }
+  const sum = (a: number | null, b: number | null) =>
+    a === null || b === null ? null : a + b;
+  same.qty += c.qty;
+  same.fee += c.fee;
+  same.realizedPnlUsd = sum(same.realizedPnlUsd, c.realizedPnlUsd);
+  same.feeUsd = sum(same.feeUsd, c.feeUsd);
+  if (c.pnlBasis === 'unknown') same.pnlBasis = 'unknown';
+  same.coin =
+    same.coin && c.coin
+      ? { ...same.coin, pnl: same.coin.pnl + c.coin.pnl }
+      : undefined;
+}
+
 function prorate(total: number, part: number, whole: number): number {
   if (!(whole > 0)) return 0;
   return (total * part) / whole;
@@ -684,8 +747,10 @@ export function resolveFillMarginMode(args: {
  * Absorbing = **re-recording** those offset quantities as write-offs of this
  * fill: a new fill write-off row (with exit price, PnL at the batch's real
  * entry price), the reconcile row shrunk by the absorbed qty and deleted at
- * 0. Batch remainders don't change — they were already 0; only "how it was
- * closed" gets the real answer.
+ * 0. Batch remainders don't change: reconciliation has already taken this
+ * quantity off them; only "how it was closed" gets the real answer. A partial
+ * close leaves the lot open with the rest, which is why projectFills comes
+ * here before it touches open lots.
  */
 export function reclaimReconciledCloses(args: {
   fill: ProjectionFill;
@@ -720,13 +785,7 @@ export function reclaimReconciledCloses(args: {
   const closes: ProjectionClose[] = [];
   const touched: ReconciledClose[] = [];
   const eligible = args.candidates
-    .filter(
-      (c) =>
-        c.side === args.closing &&
-        (args.mode === undefined || c.marginMode === args.mode) &&
-        c.closedAt >= fill.ts &&
-        c.qty > qtyTolerance(c.lotOpenQty),
-    )
+    .filter((c) => reclaimable(c, fill, args.closing, args.mode))
     .sort((a, b) =>
       a.lotOpenedAt !== b.lotOpenedAt
         ? a.lotOpenedAt - b.lotOpenedAt
@@ -782,6 +841,21 @@ export function reclaimReconciledCloses(args: {
   return { closes, remaining, touched };
 }
 
+/** Whether reconcile wrote this row off because of `fill` (see above) */
+function reclaimable(
+  c: ReconciledClose,
+  fill: ProjectionFill,
+  closing: 'long' | 'short',
+  mode: MarginMode | undefined,
+): boolean {
+  return (
+    c.side === closing &&
+    (mode === undefined || c.marginMode === mode) &&
+    c.closedAt >= fill.ts &&
+    c.qty > qtyTolerance(c.lotOpenQty)
+  );
+}
+
 /**
  * Project a batch of fills into batch changes (**pure function**).
  *
@@ -829,6 +903,24 @@ export function projectFills(args: {
    * behavior).
    */
   reconciledCloses?: ReconciledClose[];
+  /**
+   * The batch is fills that landed **behind the projection cursor** (see
+   * consumeLateFills): fills on this account with a later timestamp were
+   * already projected, so lots opened after this fill may exist. A fill can't
+   * close a position opened after it, so those lots — and reconcile rows on
+   * them — are out of reach; a genesis stays in reach, as it stands for a
+   * position older than its own opened_at. Without this, a late close lands
+   * on the next real lot (the "inverted" write-off
+   * undoInvertedLateFillReclaims had to undo). In cursor order such lots
+   * can't exist, hence opt-in. Absent = false
+   */
+  lateFills?: boolean;
+  /**
+   * With `lateFills`: when the newest lot already on this contract was
+   * opened, per margin mode. A lot opened here from an older fill is marked
+   * `overtaken`
+   */
+  newestLotAt?: ReadonlyMap<MarginMode, number>;
 }): ProjectionResult {
   // Copy before modifying: the caller's array was read from the DB, and
   // mutating it in place would make "batches untouched this round" look like
@@ -849,13 +941,18 @@ export function projectFills(args: {
    * modes by open-time FIFO, with the call site having stamped these close
    * rows' PnL unknown.
    */
-  const openLotsOf = (side: 'long' | 'short', mode: MarginMode | undefined) =>
+  const openLotsOf = (
+    side: 'long' | 'short',
+    mode: MarginMode | undefined,
+    fillTs: number,
+  ) =>
     lots
       .filter(
         (l) =>
           l.side === side &&
           l.remainingQty > 0 &&
-          (mode === undefined || l.marginMode === mode),
+          (mode === undefined || l.marginMode === mode) &&
+          !(args.lateFills && openedAfter(l.source, l.openedAt, fillTs)),
       )
       .sort(fifoOrder);
 
@@ -916,95 +1013,134 @@ export function projectFills(args: {
       );
     }
 
-    // —— 1) Offset opposite batches first (FIFO within the mode; across modes
-    // when ambiguous) ——
-    for (const lot of openingOnly
-      ? []
-      : openLotsOf(closing, modeAmbiguous ? undefined : mode)) {
-      if (remaining <= tol) break;
-      const take = Math.min(lot.remainingQty, remaining);
-      if (!(take > 0)) continue;
-      lot.remainingQty -= take;
-      if (lot.remainingQty <= qtyTolerance(lot.openQty)) lot.remainingQty = 0;
-      touched.add(lot.id);
-      remaining -= take;
+    // —— 1) Offset opposite batches (FIFO within the mode; across modes when
+    // ambiguous) ——
+    const offsetOpenLots = (only?: (l: ProjectionLot) => boolean) => {
+      for (const lot of openingOnly
+        ? []
+        : openLotsOf(closing, modeAmbiguous ? undefined : mode, fill.ts)) {
+        if (only && !only(lot)) continue;
+        if (remaining <= tol) break;
+        const take = Math.min(lot.remainingQty, remaining);
+        if (!(take > 0)) continue;
+        lot.remainingQty -= take;
+        if (lot.remainingQty <= qtyTolerance(lot.openQty)) lot.remainingQty = 0;
+        touched.add(lot.id);
+        remaining -= take;
 
-      const entryFeeShare = prorate(lot.entryFee, take, lot.openQty);
-      const closeFeeShare = prorate(fill.fee, take, fill.qty);
-      const pnl = realizedPnl({
-        usdQuoted: args.usdQuoted,
-        lotSide: lot.side,
-        entryPrice: lot.entryPrice,
-        closePrice: fill.price,
-        qty: take,
-        entryFeeShare,
-        entryFeeCurrency: lot.feeCurrency,
-        closeFeeShare,
-        closeFeeCurrency: fill.feeCurrency,
-        ...coinArg(args.coinCurrency, fill),
-      });
-      closes.push({
-        lotId: lot.id,
-        closeFillId: fill.id,
-        // "Which order closed this batch" — paired with lots.orderId (which
-        // order opened it), so review rows can link through. null for external
-        // fills (that order was never in our hands)
-        closeOrderId: fill.orderId,
-        qty: take,
-        closePrice: fill.price,
-        // Keep the original sign (costs positive, kickbacks negative): once
-        // abs is persisted the sign can't be recovered
-        fee: entryFeeShare + closeFeeShare,
-        feeCurrency: fill.feeCurrency ?? lot.feeCurrency,
-        closedAt: fill.ts,
-        side: lot.side,
-        simulated: lot.simulated ?? fill.simulated,
-        ...pnl,
-        // When direction is unknown, **override** the computed PnL: qty still
-        // offsets (the ledger must keep up with the snapshot), but "how much
-        // this earned" has no basis, and `unknown` rows enter no stats
-        ...(ambiguous
-          ? {
-              realizedPnlUsd: null,
-              feeUsd: null,
-              pnlBasis: 'unknown' as const,
-              coin: undefined,
-            }
-          : {}),
-      });
-    }
-
-    if (remaining <= tol) continue;
+        const entryFeeShare = prorate(lot.entryFee, take, lot.openQty);
+        const closeFeeShare = prorate(fill.fee, take, fill.qty);
+        const pnl = realizedPnl({
+          usdQuoted: args.usdQuoted,
+          lotSide: lot.side,
+          entryPrice: lot.entryPrice,
+          closePrice: fill.price,
+          qty: take,
+          entryFeeShare,
+          entryFeeCurrency: lot.feeCurrency,
+          closeFeeShare,
+          closeFeeCurrency: fill.feeCurrency,
+          ...coinArg(args.coinCurrency, fill),
+        });
+        addClose(closes, {
+          lotId: lot.id,
+          closeFillId: fill.id,
+          // "Which order closed this batch" — paired with lots.orderId (which
+          // order opened it), so review rows can link through. null for external
+          // fills (that order was never in our hands)
+          closeOrderId: fill.orderId,
+          qty: take,
+          closePrice: fill.price,
+          // Keep the original sign (costs positive, kickbacks negative): once
+          // abs is persisted the sign can't be recovered
+          fee: entryFeeShare + closeFeeShare,
+          feeCurrency: fill.feeCurrency ?? lot.feeCurrency,
+          closedAt: fill.ts,
+          side: lot.side,
+          simulated: lot.simulated ?? fill.simulated,
+          ...pnl,
+          // When direction is unknown, **override** the computed PnL: qty still
+          // offsets (the ledger must keep up with the snapshot), but "how much
+          // this earned" has no basis, and `unknown` rows enter no stats
+          ...(ambiguous
+            ? {
+                realizedPnlUsd: null,
+                feeUsd: null,
+                pnlBasis: 'unknown' as const,
+                coin: undefined,
+              }
+            : {}),
+        });
+      }
+    };
 
     /**
      * —— 1b) Absorb rows "reconciliation offset after this fill" (#769) ——
-     * If remainder is left after offsetting live batches, first check
-     * whether reconciliation got ahead and offset the batches this fill was
-     * closing; if so, re-record them as this fill's write-offs instead of
-     * seeding genesis or opening a new opposite batch. Definite opens (hedge
-     * mode + reduceOnly=false) don't absorb: they don't close anything.
+     * If reconciliation got ahead and offset the batches this fill was
+     * closing, re-record that as this fill's write-offs instead of offsetting
+     * again, seeding genesis or opening a new opposite batch. Definite opens
+     * (hedge mode + reduceOnly=false) don't absorb: they don't close anything.
      */
-    if (!openingOnly && reconciled.length) {
+    const inReach = (c: ReconciledClose) =>
+      !args.lateFills ||
+      !openedAfter(c.lotSource ?? 'hoko', c.lotOpenedAt, fill.ts);
+    const reclaimForceClosed = (genesis: boolean) => {
+      if (openingOnly || !reconciled.length) return;
       const r = reclaimReconciledCloses({
         fill,
         closing,
         mode: modeAmbiguous ? undefined : mode,
         remaining,
-        candidates: reconciled,
+        // Filtered copy of the same objects: the absorption decrements them
+        // in place, and later fills in the batch must see that
+        candidates: reconciled.filter(
+          (c) => (c.lotSource === 'genesis') === genesis && inReach(c),
+        ),
         usdQuoted: args.usdQuoted,
         coinCurrency: args.coinCurrency,
         ambiguous,
       });
       if (r.closes.length) {
-        closes.push(...r.closes);
+        for (const c of r.closes) addClose(closes, c);
         for (const c of r.touched) reclaimedIds.add(c.id);
         warnings.push(
           `late fill ${fill.id} reclaimed ${remaining - r.remaining} from reconcile close(s) ${r.touched.map((c) => c.id).join(',')} (reconcile ran before the fill was visible upstream)`,
         );
       }
       remaining = r.remaining;
-      if (remaining <= tol) continue;
+    };
+
+    /**
+     * Force-closed rows go before open lots: reconcile ran after this fill and
+     * has already moved the ledger by its quantity. Taking the lot's
+     * still-open part first counts the fill twice — a partial take-profit of
+     * 1 on a position of 2 closed the other 1 too, and the next reconcile
+     * seeded that back as a lot of unknown cost, with the original
+     * force-closed row still "unattributable".
+     *
+     * Rows on a genesis wait for the lots this batch opened: the genesis may
+     * have stood in for such a lot whose open and close both arrived late.
+     * Those two settle each other, at a known cost; taking the genesis row
+     * would leave the lot open with nothing behind it.
+     *
+     * With no such rows (nearly every fill) this is plain FIFO
+     */
+    const rowMode = modeAmbiguous ? undefined : mode;
+    reclaimForceClosed(false);
+    if (
+      remaining > tol &&
+      reconciled.some(
+        (c) =>
+          c.lotSource === 'genesis' &&
+          inReach(c) &&
+          reclaimable(c, fill, closing, rowMode),
+      )
+    ) {
+      offsetOpenLots((l) => l.isNew === true);
+      if (remaining > tol) reclaimForceClosed(true);
     }
+    if (remaining > tol) offsetOpenLots();
+    if (remaining <= tol) continue;
 
     // —— 2) Remainder: open a new batch, or (reduce-only fill) seed a genesis
     // and write it off immediately ——
@@ -1136,6 +1272,9 @@ export function projectFills(args: {
       templateId: fill.templateId ?? null,
       openFillId: fill.id,
       simulated: fill.simulated,
+      ...(args.lateFills && (args.newestLotAt?.get(mode) ?? 0) > fill.ts
+        ? { overtaken: true }
+        : {}),
     });
   }
 
@@ -1186,6 +1325,7 @@ export function reconcileAgainstSnapshot(args: {
   const touched = new Set<string>();
   const closes: ProjectionClose[] = [];
   const warnings: string[] = [];
+  const dropped: string[] = [];
 
   const ledgerQty = lots.reduce((n, l) => n + l.remainingQty, 0);
   const tol = qtyTolerance(Math.max(args.snapshotQty, ledgerQty));
@@ -1199,6 +1339,35 @@ export function reconcileAgainstSnapshot(args: {
     // write-off of the difference with the close price left empty truthfully
     // — we know "it was closed", not "where"
     let remaining = diff;
+    /**
+     * Overtaken lots go first, and go without a trace in the review (see
+     * ProjectionLot.overtaken). Their fill is a real trade, but what it did
+     * to the position is already in the ledger: a close whose lot was written
+     * off long since, or an open a genesis stood in for that has been partly
+     * closed. Force-closing them would show the user a position that never
+     * existed as "对账冲平 / 无法归因". Same choice as
+     * reclaimWithRecoveredFills, which doesn't open a lot either.
+     *
+     * Whole, untouched lots only: with part of it closed by a fill, or part
+     * of it in the snapshot, the lot is real
+     */
+    for (const lot of lots
+      .filter(
+        (l) =>
+          l.overtaken &&
+          l.remainingQty > 0 &&
+          l.remainingQty >= l.openQty - qtyTolerance(l.openQty),
+      )
+      .sort(fifoOrder)) {
+      if (lot.remainingQty > remaining + tol) continue;
+      remaining -= lot.remainingQty;
+      dropped.push(lot.id);
+      warnings.push(
+        `[reconcile] ${args.label} dropped lot ${lot.id} qty=${lot.remainingQty}: opened from a fill stored behind the cursor after later activity on the contract, and the snapshot doesn't show it`,
+      );
+      lot.remainingQty = 0;
+    }
+    const forced = remaining;
     /**
      * Write-off order: **genesis first, the rest FIFO** (audit T1).
      *
@@ -1247,9 +1416,11 @@ export function reconcileAgainstSnapshot(args: {
         simulated: lot.simulated ?? args.simulated,
       });
     }
-    warnings.push(
-      `[reconcile] ${args.label} ledger ${ledgerQty} > snapshot ${args.snapshotQty}; force-closed ${diff - remaining} as pnl_basis=unknown`,
-    );
+    if (forced > tol) {
+      warnings.push(
+        `[reconcile] ${args.label} ledger ${ledgerQty} > snapshot ${args.snapshotQty}; force-closed ${forced - remaining} as pnl_basis=unknown`,
+      );
+    }
   } else {
     // Ledger < snapshot: an uncaptured open (external fill beyond the window,
     // or the ledger just started). Seed a genesis batch with the cost price
@@ -1282,6 +1453,7 @@ export function reconcileAgainstSnapshot(args: {
     lots: lots.filter((l) => l.isNew || touched.has(l.id)),
     closes,
     warnings,
+    ...(dropped.length ? { droppedLotIds: dropped } : {}),
   };
 }
 
@@ -1557,6 +1729,25 @@ async function applyProjection(
     }
   }
 
+  if (result.droppedLotIds?.length) {
+    const ids = result.droppedLotIds;
+    // The mark replaces the lot's reference to the fill: without either,
+    // consumeLateFills would open the same lot again next round
+    await tx
+      .update(fills)
+      .set({ lotsSkippedAt: new Date() })
+      .where(
+        inArray(
+          fills.id,
+          tx
+            .select({ id: positionLots.openFillId })
+            .from(positionLots)
+            .where(inArray(positionLots.id, ids)),
+        ),
+      );
+    await tx.delete(positionLots).where(inArray(positionLots.id, ids));
+  }
+
   for (const w of result.warnings) {
     // Audit log: both reconciliation directions silently rewrite the user's
     // cost basis and must leave a trace
@@ -1616,6 +1807,7 @@ async function loadReconciledCloses(
       lotEntryPrice: positionLots.entryPrice,
       lotEntryFee: positionLots.entryFee,
       lotFeeCurrency: positionLots.feeCurrency,
+      lotSource: positionLots.source,
     })
     .from(positionLotCloses)
     .innerJoin(positionLots, eq(positionLots.id, positionLotCloses.lotId))
@@ -1643,6 +1835,7 @@ function toReconciledClose(r: {
   lotEntryPrice: string | null;
   lotEntryFee: string;
   lotFeeCurrency: string | null;
+  lotSource?: ProjectionLot['source'];
 }): ReconciledClose {
   return {
     id: r.id,
@@ -1657,6 +1850,7 @@ function toReconciledClose(r: {
     lotEntryFee: num(r.lotEntryFee),
     lotFeeCurrency: r.lotFeeCurrency,
     simulated: r.simulated,
+    ...(r.lotSource ? { lotSource: r.lotSource } : {}),
   };
 }
 
@@ -1692,11 +1886,31 @@ export function hedgedFor(
   return isHedged(snapshots);
 }
 
-/**
- * Consume a batch of fills and advance the watermark (**one transaction**).
- * `consumed` of 0 means caught up.
- */
-async function consumeBatch(account: AccountRow): Promise<{
+/** Fill columns the projection reads (one shape for both fill sources) */
+const batchFillColumns = {
+  id: fills.id,
+  ts: fills.ts,
+  side: fills.side,
+  symbol: fills.symbol,
+  marketType: fills.marketType,
+  quantity: fills.quantity,
+  price: fills.price,
+  fee: fills.fee,
+  feeCurrency: fills.feeCurrency,
+  orderId: fills.orderId,
+  source: fills.source,
+  reduceOnly: fills.reduceOnly,
+  marginMode: fills.marginMode,
+  simulated: fills.simulated,
+  indexPrice: fills.indexPrice,
+};
+
+type ProjectionFillRow = Pick<
+  typeof fills.$inferSelect,
+  keyof typeof batchFillColumns
+>;
+
+interface BatchOutcome {
   consumed: number;
   opened: number;
   closed: number;
@@ -1705,7 +1919,23 @@ async function consumeBatch(account: AccountRow): Promise<{
    * timestamp)
    */
   latestFillTs: Map<string, number>;
-}> {
+  /** New lots marked `overtaken` (late fills only) */
+  overtakenLotIds: string[];
+}
+
+const EMPTY_BATCH: BatchOutcome = {
+  consumed: 0,
+  opened: 0,
+  closed: 0,
+  latestFillTs: new Map(),
+  overtakenLotIds: [],
+};
+
+/**
+ * Consume a batch of fills and advance the watermark (**one transaction**).
+ * `consumed` of 0 means caught up.
+ */
+async function consumeBatch(account: AccountRow): Promise<BatchOutcome> {
   return db.transaction(async (tx) => {
     const [fresh] = await tx
       .select({
@@ -1743,23 +1973,7 @@ async function consumeBatch(account: AccountRow): Promise<{
         : undefined;
 
     const batch = await tx
-      .select({
-        id: fills.id,
-        ts: fills.ts,
-        side: fills.side,
-        symbol: fills.symbol,
-        marketType: fills.marketType,
-        quantity: fills.quantity,
-        price: fills.price,
-        fee: fills.fee,
-        feeCurrency: fills.feeCurrency,
-        orderId: fills.orderId,
-        source: fills.source,
-        reduceOnly: fills.reduceOnly,
-        marginMode: fills.marginMode,
-        simulated: fills.simulated,
-        indexPrice: fills.indexPrice,
-      })
+      .select(batchFillColumns)
       .from(fills)
       .where(
         and(eq(fills.exchangeAccountId, account.id), ...(after ? [after] : [])),
@@ -1767,110 +1981,10 @@ async function consumeBatch(account: AccountRow): Promise<{
       .orderBy(asc(fills.ts), asc(fills.id))
       .limit(FILL_BATCH_SIZE);
 
-    if (batch.length === 0) {
-      return { consumed: 0, opened: 0, closed: 0, latestFillTs: new Map() };
-    }
-    const latestFillTs = new Map<string, number>();
-    for (const f of batch) {
-      const key = `${f.marketType}:${f.symbol}`;
-      latestFillTs.set(
-        key,
-        Math.max(latestFillTs.get(key) ?? 0, f.ts.getTime()),
-      );
-    }
-
-    // Strategy attribution: batches must freeze the opening order's
-    // template_id (the sole basis for grouping the review by strategy)
-    const orderIds = [
-      ...new Set(batch.map((f) => f.orderId).filter((v): v is string => !!v)),
-    ];
-    const templateByOrder = new Map<string, string | null>(
-      orderIds.length
-        ? (
-            await tx
-              .select({
-                id: schema.orders.id,
-                templateId: schema.orders.templateId,
-              })
-              .from(schema.orders)
-              .where(inArray(schema.orders.id, orderIds))
-          ).map((o) => [o.id, o.templateId])
-        : [],
-    );
-
-    let opened = 0;
-    let closed = 0;
-    // Project grouped by symbol: FIFO only holds within the same contract
-    const bySymbol = new Map<string, typeof batch>();
-    for (const f of batch) {
-      const list = bySymbol.get(f.symbol) ?? [];
-      list.push(f);
-      bySymbol.set(f.symbol, list);
-    }
-
-    for (const [symbol, group] of bySymbol) {
-      const first = group[0];
-      if (!first) continue;
-      const marketType = first.marketType;
-      const openLots = await loadOpenLots(tx, account.id, symbol);
-      const snapshots = await loadSnapshots(tx, account.id, marketType, symbol);
-      const usdQuoted = isUsdQuoted(
-        refOf(account.exchange, marketType, symbol),
-      );
-      const reconciledCloses = await loadReconciledCloses(
-        tx,
-        account.id,
-        symbol,
-        first.ts,
-      );
-      const result = projectFills({
-        openLots,
-        batch: group.map((f) => ({
-          id: f.id,
-          ts: f.ts.getTime(),
-          side: f.side,
-          qty: num(f.quantity),
-          price: num(f.price),
-          fee: num(f.fee),
-          feeCurrency: f.feeCurrency,
-          orderId: f.orderId,
-          templateId: f.orderId
-            ? (templateByOrder.get(f.orderId) ?? null)
-            : null,
-          source: f.source,
-          reduceOnly: f.reduceOnly,
-          marginMode: f.marginMode,
-          simulated: f.simulated,
-          indexPrice: f.indexPrice === null ? null : num(f.indexPrice),
-        })),
-        usdQuoted,
-        coinCurrency: coinPremiumCurrency(marketType, symbol, usdQuoted),
-        newId: () => crypto.randomUUID(),
-        // Audit R4-1 + #586: the account position-mode column takes priority;
-        // legacy accounts fall back to "both long and short have qty in the
-        // same mode"
-        hedged: hedgedFor(
-          marketType === 'perp' ? positionMode : null,
-          snapshots,
-        ),
-        snapshotMarginModes: snapshotMarginModes(snapshots),
-        reconciledCloses,
-      });
-      const applied = await applyProjection(
-        tx,
-        {
-          userId: account.userId,
-          accountId: account.id,
-          exchange: account.exchange,
-          marketType,
-          symbol,
-          simulated: account.simulated,
-        },
-        result,
-      );
-      opened += applied.opened;
-      closed += applied.closed;
-    }
+    if (batch.length === 0) return EMPTY_BATCH;
+    const out = await projectBatch(tx, account, positionMode, batch, {
+      lateFills: false,
+    });
 
     const last = batch[batch.length - 1];
     if (last) {
@@ -1879,8 +1993,254 @@ async function consumeBatch(account: AccountRow): Promise<{
         .set({ lotsCursorTs: last.ts, lotsCursorFillId: last.id })
         .where(eq(exchangeAccounts.id, account.id));
     }
-    return { consumed: batch.length, opened, closed, latestFillTs };
+    return out;
   });
+}
+
+/**
+ * How far back consumeLateFills looks. A fill lands behind the cursor when
+ * it is stored after a later fill on the same account was already projected:
+ * an exchange-side trigger (attached TP/SL, plan order) is only claimed from
+ * order history on the next sync round, while an order placed through Hoko
+ * meanwhile stores its fill at once and moves the account-wide cursor past it
+ * (local paper OKX ETH-USDT-PERP 2026-12-18: SL filled 22:45:15, an option
+ * fill at 22:45:17 moved the cursor, the SL was claimed at 22:45:54 and
+ * reconcile force-closed the short 23 ms later — "对账冲平 / 无法归因").
+ *
+ * Seven days covers a sync round's lag and an api that was down for days.
+ * Older unreferenced fills are left alone: dev ledgers carry some from before
+ * the repairs, and re-projecting months of history belongs to the backfill
+ * scripts (backfill-late-fill-reclaim.ts), not to every sync round
+ */
+const LATE_FILL_WINDOW_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * Project fills that landed **behind** the cursor (**one transaction**, the
+ * cursor doesn't move): recent fills at or before it that no lot opened from
+ * and no close row points at.
+ *
+ * Every projected fill leaves one of those two references (a lot's
+ * `open_fill_id`, or a close row's `close_fill_id` — reduce-only genesis and
+ * #769 reclaims included) or, when reconcile dropped its lot, the
+ * `lots_skipped_at` mark; so "none of these and before the cursor" means
+ * "never projected". Such a fill goes through the same projection as any
+ * other, with `lateFills` set: a close first finds its lot if reconcile hasn't
+ * run yet, or else reclaims the reconcile row that wrote that lot off (#769).
+ *
+ * Runs before the forward batches: these fills are older than anything after
+ * the cursor, so projecting them first keeps per-contract FIFO order.
+ */
+async function consumeLateFills(account: AccountRow): Promise<BatchOutcome> {
+  return db.transaction(async (tx) => {
+    const [fresh] = await tx
+      .select({
+        ts: exchangeAccounts.lotsCursorTs,
+        fillId: exchangeAccounts.lotsCursorFillId,
+        positionMode: exchangeAccounts.perpPositionMode,
+      })
+      .from(exchangeAccounts)
+      .where(eq(exchangeAccounts.id, account.id));
+    // Projection never ran: the forward pass takes every fill
+    if (!fresh?.ts || !fresh.fillId) return EMPTY_BATCH;
+
+    const batch = await tx
+      .select(batchFillColumns)
+      .from(fills)
+      .where(
+        and(
+          eq(fills.exchangeAccountId, account.id),
+          gte(fills.ts, new Date(Date.now() - LATE_FILL_WINDOW_MS)),
+          or(
+            lt(fills.ts, fresh.ts),
+            and(eq(fills.ts, fresh.ts), lte(fills.id, fresh.fillId)),
+          ),
+          // Already looked at, and left out of the ledger on purpose
+          isNull(fills.lotsSkippedAt),
+          // projectFills skips anything within its tolerance (qtyTolerance)
+          // and would leave it unreferenced: such rows must not take a batch
+          // slot round after round
+          gt(fills.quantity, '0.00000001'),
+          notExists(
+            tx
+              .select({ one: sql`1` })
+              .from(positionLots)
+              .where(eq(positionLots.openFillId, fills.id)),
+          ),
+          notExists(
+            tx
+              .select({ one: sql`1` })
+              .from(positionLotCloses)
+              .where(eq(positionLotCloses.closeFillId, fills.id)),
+          ),
+        ),
+      )
+      .orderBy(asc(fills.ts), asc(fills.id))
+      .limit(FILL_BATCH_SIZE);
+
+    if (batch.length === 0) return EMPTY_BATCH;
+    console.warn(
+      `[audit] position-lots account=${account.id} projecting ${batch.length} fill(s) stored behind the cursor (${fresh.ts.toISOString()}): ${batch.map((f) => `${f.symbol}@${f.ts.toISOString()}#${f.id}`).join(', ')}`,
+    );
+    return projectBatch(
+      tx,
+      account,
+      fresh.positionMode ?? account.perpPositionMode,
+      batch,
+      { lateFills: true },
+    );
+  });
+}
+
+/**
+ * Project one batch of fills (ascending by `(ts, id)`) into lots and close
+ * rows, grouped by contract. Runs in the caller's transaction; the cursor is
+ * the caller's business
+ */
+async function projectBatch(
+  tx: DbTx,
+  account: AccountRow,
+  positionMode: AccountRow['perpPositionMode'],
+  batch: ProjectionFillRow[],
+  opts: { lateFills: boolean },
+): Promise<BatchOutcome> {
+  const latestFillTs = new Map<string, number>();
+  for (const f of batch) {
+    const key = `${f.marketType}:${f.symbol}`;
+    latestFillTs.set(key, Math.max(latestFillTs.get(key) ?? 0, f.ts.getTime()));
+  }
+
+  // Strategy attribution: batches must freeze the opening order's
+  // template_id (the sole basis for grouping the review by strategy)
+  const orderIds = [
+    ...new Set(batch.map((f) => f.orderId).filter((v): v is string => !!v)),
+  ];
+  const templateByOrder = new Map<string, string | null>(
+    orderIds.length
+      ? (
+          await tx
+            .select({
+              id: schema.orders.id,
+              templateId: schema.orders.templateId,
+            })
+            .from(schema.orders)
+            .where(inArray(schema.orders.id, orderIds))
+        ).map((o) => [o.id, o.templateId])
+      : [],
+  );
+
+  let opened = 0;
+  let closed = 0;
+  const overtakenLotIds: string[] = [];
+  // Project grouped by symbol: FIFO only holds within the same contract
+  const bySymbol = new Map<string, typeof batch>();
+  for (const f of batch) {
+    const list = bySymbol.get(f.symbol) ?? [];
+    list.push(f);
+    bySymbol.set(f.symbol, list);
+  }
+
+  for (const [symbol, group] of bySymbol) {
+    const first = group[0];
+    if (!first) continue;
+    const marketType = first.marketType;
+    const openLots = await loadOpenLots(tx, account.id, symbol);
+    const snapshots = await loadSnapshots(tx, account.id, marketType, symbol);
+    const usdQuoted = isUsdQuoted(refOf(account.exchange, marketType, symbol));
+    const reconciledCloses = await loadReconciledCloses(
+      tx,
+      account.id,
+      symbol,
+      first.ts,
+    );
+    const result = projectFills({
+      openLots,
+      batch: group.map((f) => ({
+        id: f.id,
+        ts: f.ts.getTime(),
+        side: f.side,
+        qty: num(f.quantity),
+        price: num(f.price),
+        fee: num(f.fee),
+        feeCurrency: f.feeCurrency,
+        orderId: f.orderId,
+        templateId: f.orderId ? (templateByOrder.get(f.orderId) ?? null) : null,
+        source: f.source,
+        reduceOnly: f.reduceOnly,
+        marginMode: f.marginMode,
+        simulated: f.simulated,
+        indexPrice: f.indexPrice === null ? null : num(f.indexPrice),
+      })),
+      usdQuoted,
+      coinCurrency: coinPremiumCurrency(marketType, symbol, usdQuoted),
+      newId: () => crypto.randomUUID(),
+      // Audit R4-1 + #586: the account position-mode column takes priority;
+      // legacy accounts fall back to "both long and short have qty in the
+      // same mode"
+      hedged: hedgedFor(marketType === 'perp' ? positionMode : null, snapshots),
+      snapshotMarginModes: snapshotMarginModes(snapshots),
+      reconciledCloses,
+      ...(opts.lateFills
+        ? {
+            lateFills: true,
+            newestLotAt: await newestLotAtByMode(tx, account.id, symbol),
+          }
+        : {}),
+    });
+    for (const l of result.lots) if (l.overtaken) overtakenLotIds.push(l.id);
+    const applied = await applyProjection(
+      tx,
+      {
+        userId: account.userId,
+        accountId: account.id,
+        exchange: account.exchange,
+        marketType,
+        symbol,
+        simulated: account.simulated,
+      },
+      result,
+    );
+    opened += applied.opened;
+    closed += applied.closed;
+  }
+
+  return {
+    consumed: batch.length,
+    opened,
+    closed,
+    latestFillTs,
+    overtakenLotIds,
+  };
+}
+
+/**
+ * When the newest lot on this contract was opened, per margin mode. A genesis
+ * nothing has been written off from doesn't count: it was seeded in place of
+ * an open that hadn't arrived, which is most likely the very fill being
+ * projected (step 2a absorbs it), not later activity
+ */
+async function newestLotAtByMode(
+  tx: DbTx,
+  accountId: string,
+  symbol: string,
+): Promise<Map<MarginMode, number>> {
+  const rows = await tx
+    .select({
+      mode: positionLots.marginMode,
+      at: max(positionLots.openedAt),
+    })
+    .from(positionLots)
+    .where(
+      and(
+        eq(positionLots.exchangeAccountId, accountId),
+        eq(positionLots.symbol, symbol),
+        or(
+          ne(positionLots.source, 'genesis'),
+          sql`${positionLots.remainingQty}::numeric < ${positionLots.openQty}::numeric`,
+        ),
+      ),
+    )
+    .groupBy(positionLots.marginMode);
+  return new Map(rows.map((r) => [r.mode, r.at?.getTime() ?? 0]));
 }
 
 /**
@@ -2125,6 +2485,8 @@ async function reconcileAccount(
    * have time to include**; skipped
    */
   staleSnapshotKeys: ReadonlySet<string> = new Set(),
+  /** Lots this round opened from overtaken late fills */
+  overtakenLotIds: ReadonlySet<string> = new Set(),
 ): Promise<number> {
   return db.transaction(async (tx) => {
     let changed = 0;
@@ -2263,7 +2625,10 @@ async function reconcileAccount(
               l.side === side &&
               l.marginMode === marginMode,
           )
-          .map(toProjectionLot);
+          .map((l) => ({
+            ...toProjectionLot(l),
+            overtaken: overtakenLotIds.has(l.id),
+          }));
         const result = reconcileAgainstSnapshot({
           openLots,
           snapshotQty,
@@ -2274,8 +2639,9 @@ async function reconcileAccount(
           marginMode,
           simulated: account.simulated,
         });
-        if (!result.lots.length && !result.closes.length) continue;
-        changed += result.lots.length + result.closes.length;
+        const dropped = result.droppedLotIds?.length ?? 0;
+        if (!result.lots.length && !result.closes.length && !dropped) continue;
+        changed += result.lots.length + result.closes.length + dropped;
         await applyProjection(
           tx,
           {
@@ -2730,6 +3096,32 @@ export async function projectAccountLots(
           `[position-lots] relabel failed account=${account.id}: ${e instanceof Error ? e.message : String(e)}`,
         );
       });
+      /**
+       * Fills stored behind the cursor go first (see consumeLateFills): they
+       * are older than anything after it, and this round's reconcile must
+       * see them — left out, it force-closes the lot they closed. A failure
+       * only warns: the forward pass still has to run, and the same fills
+       * are picked up again next round
+       */
+      const overtakenLotIds = new Set<string>();
+      let lateBacklog = false;
+      for (let i = 0; i < MAX_BATCHES; i += 1) {
+        const late = await consumeLateFills(account).catch((e) => {
+          console.warn(
+            `[position-lots] late fill projection failed account=${account.id}: ${e instanceof Error ? e.message : String(e)}`,
+          );
+          return EMPTY_BATCH;
+        });
+        consumed += late.consumed;
+        lotsOpened += late.opened;
+        closesRecorded += late.closed;
+        for (const [k, ts] of late.latestFillTs) {
+          latestFillTs.set(k, Math.max(latestFillTs.get(k) ?? 0, ts));
+        }
+        for (const id of late.overtakenLotIds) overtakenLotIds.add(id);
+        lateBacklog = late.consumed >= FILL_BATCH_SIZE;
+        if (!lateBacklog) break;
+      }
       for (let i = 0; i < MAX_BATCHES; i += 1) {
         const r = await consumeBatch(account);
         consumed += r.consumed;
@@ -2739,7 +3131,9 @@ export async function projectAccountLots(
           latestFillTs.set(k, Math.max(latestFillTs.get(k) ?? 0, ts));
         }
         if (r.consumed < FILL_BATCH_SIZE) {
-          caughtUp = true;
+          // Late fills still waiting are a backlog like any other: reconcile
+          // would force-close the lots they close
+          caughtUp = !lateBacklog;
           break;
         }
       }
@@ -2808,7 +3202,7 @@ export async function projectAccountLots(
       // lag the snapshot now, and forcing it would create a pile of fake
       // genesis batches to be written off again next round
       const reconciled = caughtUp
-        ? await reconcileAccount(account, staleSnapshotKeys)
+        ? await reconcileAccount(account, staleSnapshotKeys, overtakenLotIds)
         : 0;
       return {
         consumed,

@@ -577,12 +577,12 @@ div[style*="z-index: var(--vela-z-tooltip)"] {
 /*
  * The floating bar scrolls sideways when it is wider than the chart cell
  * (on an iPhone most drawings' bars are: a trend line's is wider than the
- * ~367px a 375px screen leaves). Vela 0.11.1 builds `.vela-dpop` with an
- * inline `overflow:hidden` and no max width, and `position()` only clamps
- * `left` to ≥ 4px, so the end of the bar (⚙, lock, delete, ⋯) was cut off
- * by the cell and out of reach. Capped at the cell's width minus Vela's
- * 4px margins, the bar (`.vela-dpop`'s first child, a classless flex row;
- * the text panel is appended after it) scrolls inside. Only a bar that
+ * ~367px a 375px screen leaves). Up to 0.11.4 the end of the bar (⚙, lock,
+ * delete, ⋯) was cut off by the cell and out of reach (#2145). Vela 0.11.5
+ * caps `.vela-dpop` at the cell's width minus its 4px margins itself and
+ * wraps the bar (its first child, a classless flex row; the text panel is
+ * appended after it) onto a second row. Ours stays one row that scrolls
+ * (hence `nowrap`): two rows cover more of a phone's chart. Only a bar that
  * doesn't fit changes: on a desktop cell the cap is never reached.
  *
  * Native scrolling, so a swipe that scrolled never ends in a `click` and a
@@ -598,10 +598,9 @@ div[style*="z-index: var(--vela-z-tooltip)"] {
  * (`barButtonLeft`, drawing-template-menu.tsx).
  * Re-check on a Vela upgrade: drawing-bar-scroll.test.ts reads the dist
  */
-.vela-dpop {
-  max-width: calc(100% - 8px);
-}
 .vela-dpop > div:first-child {
+  /* biome-ignore lint/complexity/noImportantStyles: only way past Vela's inline `flex-wrap:wrap` */
+  flex-wrap: nowrap !important;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
@@ -1130,21 +1129,34 @@ div[style*="z-index: var(--vela-z-tooltip)"] {
   color: var(--primary-foreground);
 }
 
-/* The hover pills of zoom out / in / reset (bottom center, `.vela-cc-btn`)
-   and of a pane's move / collapse / maximize (`.vela-pc-btn`) get a
-   hardcoded inline `rgba(0,0,0,0.65)` background (Vela 0.10.1
-   `CLUSTER_PILL`), while their icons use --vela-fg-muted. With our
-   mapping that's a dark grey in light mode: dark icons on a dark pill.
-   Put the pill on our popover surface instead, so it follows the theme
-   like the rest of the chrome. Matched on the inline value so the pane
-   controls' solo chip (`transparent`) is left alone; `!important` because
-   it's an inline style. Re-check on a Vela upgrade */
-div[style*="rgba(0, 0, 0, 0.65)"]:has(> :is(.vela-cc-btn, .vela-pc-btn)) {
-  /* biome-ignore lint/complexity/noImportantStyles: only way past Vela's inline style */
-  background: var(--popover) !important;
-  box-shadow:
-    0 0 0 1px var(--border),
-    var(--vela-shadow);
+/* The view buttons on the candles: a slip of a pen or finger while pressing
+   one is not a pan (iOS then cancels the press, pen-press.ts) */
+.vela-cc-btn,
+.vela-pc-btn {
+  touch-action: none;
+}
+
+/* A finger or a pen on the desktop layout (an iPad): the same tap shows them,
+   a size up from Vela's 20px, each cell's bottom cluster too. A primary coarse pointer, so a touch
+   laptop driven by its trackpad stays at Vela's size. The touch layout's
+   rule below is more specific and wins on a phone */
+@media (pointer: coarse) {
+  .vela-cc-btn,
+  .vela-pc-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 16px;
+  }
+}
+
+/* Touch layout (the phone's chart sheet): a pane's buttons come up on a
+   tap (pane-controls-touch.ts), so size them for a finger — Vela draws 20px
+   chips with a 12px icon (13px at 1x; in its `vela.chrome` layer since
+   0.11.5, so unlayered rules win). Re-check on a Vela upgrade */
+[data-vela-layout="mobile"] .vela-pc-btn {
+  width: 32px;
+  height: 32px;
+  font-size: 18px;
 }
 
 /* shadow-md / shadow-lg are near-invisible on our dark surfaces; shadcn

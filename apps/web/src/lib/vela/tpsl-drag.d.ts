@@ -36,6 +36,7 @@ export interface DragTrackPrices {
     indexPrice?: string | undefined;
 }
 export type ChartPosition = PerpPanelPosition & DragTrackPrices;
+export declare function withTrackPrices(positions: readonly PerpPanelPosition[], tracks: Record<PerpTriggerPriceType, number>): ChartPosition[];
 export interface DragPosition extends DragTrackPrices {
     side: 'long' | 'short';
     entryPrice: string;

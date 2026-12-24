@@ -51,11 +51,13 @@ export function usePerpTrackPrices(args: {
   simulated: boolean | undefined;
   symbol: string;
   fallbackMark?: number | undefined;
+  /** false: read what others fetch, don't poll for it (nothing to judge) */
+  poll?: boolean;
 }): PerpTrackPrices {
   const q = useQuery({
     ...perpMarketQuery(args.exchange, args.simulated, args.symbol),
     // A dialog reads it; the page's own query polls faster when it's open
-    refetchInterval: 3_000,
+    refetchInterval: args.poll === false ? false : 3_000,
   });
   const tk = q.data?.ticker;
   const n = (v: string | undefined) => (v === undefined ? Number.NaN : +v);

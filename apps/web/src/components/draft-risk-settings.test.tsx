@@ -57,7 +57,7 @@ function setup(account?: PerpAccountSummary) {
   const q = within(container);
   const input = (id: string) =>
     container.querySelector<HTMLInputElement>(`#${id}`) as HTMLInputElement;
-  const mode = (key: 'amount' | 'stop-pct') =>
+  const mode = (key: 'amount' | 'stop-distance') =>
     q.getByRole('radio', {
       name: t(`perp-trade-settings-draft-risk-mode-${key}`),
     });
@@ -103,6 +103,39 @@ describe('DraftRiskSettings', () => {
     });
   });
 
+  test('stop distance by ATR (#2514): its rows replace the stop %, both keep their values', () => {
+    const { q, input } = setup();
+    const basis = (key: 'margin' | 'atr') =>
+      q.getByRole('radio', {
+        name: t(`perp-trade-settings-draft-risk-stop-basis-${key}`),
+      });
+    expect(basis('margin').getAttribute('aria-checked')).toBe('true');
+    expect(input('dr-atr-mult')).toBeNull();
+    commit(input('dr-stop'), '20');
+    act(() => {
+      fireEvent.click(basis('atr'));
+    });
+    expect(input('dr-stop')).toBeNull();
+    expect(input('dr-atr-mult').value).toBe('1.5');
+    expect(input('dr-atr-length').value).toBe('14');
+    commit(input('dr-atr-mult'), '2');
+    commit(input('dr-atr-length'), '21');
+    expect(draftRiskNow()).toMatchObject({
+      stopBasis: 'atr',
+      atrMult: 2,
+      atrLength: 21,
+      costPct: 20,
+    });
+    // Out of range is refused, not clamped
+    commit(input('dr-atr-length'), '200');
+    commit(input('dr-atr-mult'), '0.1');
+    expect(draftRiskNow()).toMatchObject({ atrMult: 2, atrLength: 21 });
+    act(() => {
+      fireEvent.click(basis('margin'));
+    });
+    expect(input('dr-stop').value).toBe('20');
+  });
+
   test('turning it on enables the mode and is stored with the account', () => {
     const { q, mode } = setup();
     act(() => {
@@ -140,7 +173,7 @@ describe('DraftRiskSettings', () => {
     expect(unit('dr-stop')).toBe('%');
 
     act(() => {
-      fireEvent.click(mode('stop-pct'));
+      fireEvent.click(mode('stop-distance'));
     });
     expect(draftRiskNow().mode).toBe('costPct');
     expect(input('dr-value').disabled).toBe(false);
@@ -151,7 +184,7 @@ describe('DraftRiskSettings', () => {
 
     // Pressing the selected mode again doesn't empty the choice
     act(() => {
-      fireEvent.click(mode('stop-pct'));
+      fireEvent.click(mode('stop-distance'));
     });
     expect(draftRiskNow().mode).toBe('costPct');
     expect(container.textContent).toContain('%');
@@ -169,6 +202,10 @@ describe('DraftRiskSettings', () => {
       costPct: 50,
       rewardRisk: 1.5,
       includeFees: false,
+      stopBasis: 'costPct',
+      atrMult: 1.5,
+      atrLength: 14,
+      atrInterval: '1H',
     });
   });
 
@@ -194,7 +231,7 @@ describe('DraftRiskSettings', () => {
     expect(input('dr-rr').value).toBe('2');
 
     act(() => {
-      fireEvent.click(mode('stop-pct'));
+      fireEvent.click(mode('stop-distance'));
     });
     const pct = input('dr-stop');
     act(() => typeInto(pct, '81'));

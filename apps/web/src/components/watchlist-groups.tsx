@@ -8,12 +8,13 @@
  *   group — so it has no menu, no handle, and always comes last.
  * - A row's ⋯ is "移到分组" (Move to group), ending in "新建分组…" (New
  *   group…), which creates the group with that symbol in it.
- * - Drag (mouse: anywhere on a header / row after 4px, so a click still
- *   selects / folds; touch: only from the ⋮⋮ handle, elsewhere scrolls the
- *   list): headers reorder groups, rows reorder inside a group or move to
- *   another. The dragged one lifts and follows the pointer, the rest slide
- *   out of its way (FLIP), the target group's header lights up, release
- *   glides it into place, Esc puts it back. Off while searching or naming.
+ * - Drag (mouse: anywhere on a header / row; touch: only from the ⋮⋮
+ *   handle, elsewhere scrolls the list; both start after 4px, so a tap — on
+ *   the handle too — still selects / folds): headers reorder groups, rows
+ *   reorder inside a group or move to another. The dragged one lifts and
+ *   follows the pointer, the rest slide out of its way (FLIP), the target
+ *   group's header lights up, release glides it into place, Esc puts it
+ *   back. Off while searching or naming.
  * - No groups at all: exactly the flat list of before, no headers.
  *
  * The picker (components/perp-symbol-picker.tsx) owns the list element, the
@@ -309,15 +310,26 @@ export function useLastWatchGroup(): [
   return [value, set];
 }
 
-/** Drag handle: the only way to drag on touch; shown on hover with a mouse */
+/**
+ * Drag handle: the only way to drag on touch; shown on hover with a mouse.
+ *
+ * A tap on it is a tap on the row / header, not nothing: on touch it's always
+ * there, 16px wide and as tall as the row, right where a thumb aiming at the
+ * contract name lands. It used to swallow its clicks, so those taps did
+ * nothing at all and the picker felt broken (iPhone / iPad, 2026-12-22). In a
+ * row the click just bubbles to the CommandItem; a header's handle sits next
+ * to the fold button, hence `onClick`
+ */
 function Grip({
   touch,
   scope,
   onPointerDown,
+  onClick,
 }: {
   touch: boolean;
   scope: 'row' | 'head';
   onPointerDown: (e: ReactPointerEvent) => void;
+  onClick?: () => void;
 }) {
   return (
     <span
@@ -327,10 +339,7 @@ function Grip({
         e.stopPropagation();
         onPointerDown(e);
       }}
-      onClick={(e) => {
-        e.stopPropagation();
-        e.preventDefault();
-      }}
+      onClick={onClick}
       className={cn(
         'absolute top-1/2 left-0 flex h-full w-4 -translate-y-1/2 cursor-grab touch-none items-center justify-center text-faint active:cursor-grabbing',
         !touch &&
@@ -534,23 +543,26 @@ export function WatchlistGroups({
   });
 
   /**
-   * `immediate`: from the handle the press is the drag (touch, or a mouse on
-   * the handle); from the row / header body a mouse must travel 4px first
+   * `handle`: pressed on the ⋮⋮ (touch or mouse); on the row / header body
+   * only a mouse drags, a finger there scrolls the list. Either way the drag
+   * starts after 4px, a press that doesn't travel stays a tap
    */
   const startDrag = (
     e: ReactPointerEvent,
     what:
       | { kind: 'group'; id: string }
       | { kind: 'item'; symbol: string; from: string },
-    immediate: boolean,
+    handle: boolean,
   ) => {
     if (e.button !== 0) return;
-    if (!immediate && e.pointerType !== 'mouse') return;
+    // A new press: whatever its click is, it isn't the last drag's
+    swallowClick.current = false;
+    if (!handle && e.pointerType !== 'mouse') return;
     const list = listRef.current;
     if (!list || !canDrag) return;
     dragCleanup.current?.();
-    if (immediate) e.preventDefault();
-    const { pointerId, clientX: x0, clientY: y0 } = e;
+    if (handle) e.preventDefault();
+    const { pointerId, pointerType, clientX: x0, clientY: y0 } = e;
     const scroll0 = list.scrollTop;
     // Targets from the layout at press time (why: dropIndex in
     // lib/statusbar-watchlist.ts), shifted by how far the list has scrolled
@@ -577,7 +589,7 @@ export function WatchlistGroups({
     });
     const key =
       what.kind === 'group' ? `block:${what.id}` : `row:${what.symbol}`;
-    let active = immediate;
+    let active = false;
     let lastY = y0;
     let state: DragState | null = null;
     const lift = () => {
@@ -591,7 +603,6 @@ export function WatchlistGroups({
       anim.current.on = true;
       onDraggingChange(true);
     };
-    if (immediate) lift();
     const compute = (clientY: number): DragState => {
       const y = clientY + (list.scrollTop - scroll0);
       if (what.kind === 'group') {
@@ -668,11 +679,16 @@ export function WatchlistGroups({
       setTimeout(() => {
         if (!follow.current) anim.current.on = false;
       }, 300);
-      // The click that follows a real drag is swallowed (one macrotask)
+      // The click that follows a real drag is swallowed. A mouse's comes in
+      // the same task; a finger's comes later, and iOS still sends one after
+      // a drag of up to ~10px (the next press ends the wait early, above)
       swallowClick.current = true;
-      setTimeout(() => {
-        swallowClick.current = false;
-      }, 0);
+      setTimeout(
+        () => {
+          swallowClick.current = false;
+        },
+        pointerType === 'mouse' ? 0 : 400,
+      );
       setDrag(null);
       onDraggingChange(false);
       const st = state;
@@ -912,6 +928,7 @@ export function WatchlistGroups({
                 onPointerDown={(e) =>
                   startDrag(e, { kind: 'group', id: s.id }, true)
                 }
+                onClick={() => toggleFold(s.id)}
               />
             ) : null}
             <button
@@ -919,7 +936,9 @@ export function WatchlistGroups({
               aria-expanded={!folded}
               onClick={() => toggleFold(s.id)}
               className={cn(
-                'flex min-w-0 flex-1 items-center gap-1 text-left text-[11px] text-muted-foreground hover:text-foreground',
+                // The header's own padding is part of the button, or its
+                // edges would be dead to a tap (the handle lies on top)
+                '-my-1 -ml-4 flex min-w-0 flex-1 items-center gap-1 self-stretch py-1 pl-4 text-left text-[11px] text-muted-foreground hover:text-foreground',
                 dropHere && 'text-primary',
               )}
             >
@@ -957,7 +976,7 @@ export function WatchlistGroups({
                       );
                   }}
                   className={cn(
-                    'group/row relative gap-3 pl-5 font-mono transition-[scale,box-shadow] duration-150',
+                    'group/row relative pointer-coarse:min-h-11 gap-3 pl-5 font-mono transition-[scale,box-shadow] duration-150',
                     c.symbol === current && 'font-semibold text-primary',
                     lifted &&
                       'z-30 scale-[1.03] rounded-md bg-popover! shadow-black/50 shadow-lg ring-1 ring-primary/60',

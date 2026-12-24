@@ -66,6 +66,7 @@ import {
 import { useDebounced } from '@/hooks/use-debounced';
 import { t } from '@/i18n';
 import { tNodes } from '@/i18n/trans';
+import { useStopPct } from '@/lib/atr-stop';
 import { useNeedsConfirm } from '@/lib/confirm-prefs';
 import { useExchangeAccounts } from '@/lib/exchange-accounts';
 import { exchangeName } from '@/lib/exchanges';
@@ -85,11 +86,14 @@ import {
   planTriggerPriceStr,
 } from '@/lib/perp-format';
 import {
+  atrLiqWarning,
   lossLegsBlockText,
   lossMoveText,
   lossSideOutline,
   lossTpslRows,
   orderStopPlan,
+  stopPctKey,
+  stopPctText,
 } from '@/lib/perp-loss-sizing';
 import {
   perpAvailableMargin,
@@ -1241,11 +1245,9 @@ export function PerpOrderPanel({
    * Both are a one-off strategy built at submit (`lossStopTemplate`)
    */
   const lossUnit = qtyUnit === 'loss';
-  const {
-    costPct: stopPct,
-    rewardRisk,
-    lossAmount: defaultLoss,
-  } = useDraftRisk();
+  const { rewardRisk, lossAmount: defaultLoss } = useDraftRisk();
+  /** The stop distance in effect: the stop percent, or the ATR stop (#2514) */
+  const stopPct = useStopPct(exchange, symbol);
   /**
    * "止损亏损额含手续费" (#2226): the taker rate the loss unit counts, or
    * undefined while the switch is off
@@ -1258,7 +1260,7 @@ export function PerpOrderPanel({
    */
   const [stopBuilding, setStopBuilding] = useState<'buy' | 'sell'>();
   /**
-   * 交易设置 › 预设, opened by the loss hint's "修改止损百分比与盈亏比" link
+   * 交易设置 › 预设, opened by the loss hint's "修改止损距离与盈亏比" link
    */
   const [stopPctSettingsOpen, setStopPctSettingsOpen] = useState(false);
 
@@ -2017,7 +2019,19 @@ export function PerpOrderPanel({
           stopPct,
           leverage: levFor(side),
           rewardRisk,
+          marginMode,
         });
+  /** An ATR stop past the estimated liquidation price under cross (#2514) */
+  const lossLiqWarn = (side: 'buy' | 'sell'): string | undefined =>
+    atrLiqWarning({
+      side,
+      stopPct,
+      leverage: levFor(side),
+      rewardRisk,
+      marginMode,
+      price: lossAnchor[side],
+      tick: inst?.tickSize,
+    });
   /**
    * The hint that replaces the strategy dropdown under the loss unit: the
    * stop and TP each side carries and the size it works out to. Not
@@ -2032,28 +2046,39 @@ export function PerpOrderPanel({
       qtyInput > 0
         ? t('perp-loss-head-v0-v1-v2', {
             v0: `${qty} ${quote}`,
-            v1: `${stopPct}%`,
+            v1: stopPctText(stopPct),
             v2: rewardRisk,
           })
         : t('perp-loss-head-pct-v0-v1', {
-            v0: `${stopPct}%`,
+            v0: stopPctText(stopPct),
             v1: rewardRisk,
           });
     const side = (s: 'buy' | 'sell') => {
       const text = why[s] === undefined ? lossStopText(s) : undefined;
       if (text === undefined) return why[s] ?? t('perp-loss-no-price');
       const q = orderQtyFor(s);
+      const warn = lossLiqWarn(s);
       return `${text}${
         q > 0 ? t('perp-loss-size-v0', { v0: `${fmtSize(q)} ${base}` }) : ''
-      }`;
+      }${warn ? ` · ${warn}` : ''}`;
     };
     return [head, side('buy'), side('sell')];
   })();
   /** The confirm dialog's SL / TP rows under the loss unit (#1974) */
-  const lossConfirmRows = (side: 'buy' | 'sell'): [string, string][] =>
-    lossTpslRows(lossOutlineFor(side), rewardRisk, inst?.tickSize) ?? [
-      [t('tpsl-tp-sl'), lossSideBlock(side) ?? t('perp-loss-no-price')],
+  const lossConfirmRows = (side: 'buy' | 'sell'): [string, string][] => {
+    const warn = lossLiqWarn(side);
+    return [
+      ...(lossTpslRows(lossOutlineFor(side), rewardRisk, inst?.tickSize) ?? [
+        [
+          t('tpsl-tp-sl'),
+          lossSideBlock(side) ?? t('perp-loss-no-price'),
+        ] satisfies [string, string],
+      ]),
+      ...(warn
+        ? [[t('perp-loss-row-note'), warn] satisfies [string, string]]
+        : []),
     ];
+  };
   /** This row's basis word: the dropdown trigger and the field label */
   const qtyBasisLabel =
     qtyUnit === 'cost'
@@ -2194,7 +2219,9 @@ export function PerpOrderPanel({
     templateId,
     // The loss unit's stop and TP (#1972 / #1974): another percent or
     // ratio is another order; so is counting fees or not (#2226)
-    lossUnit ? `${stopPct}:${rewardRisk}:${lossFeeRate ?? ''}` : undefined,
+    lossUnit
+      ? `${stopPctKey(stopPct)}:${rewardRisk}:${lossFeeRate ?? ''}`
+      : undefined,
     reducing,
     /**
      * Holds the **converted minutes**, not the raw ttlInput + ttlUnit: "60
@@ -2441,8 +2468,16 @@ export function PerpOrderPanel({
       stopPct,
       leverage: levFor(side),
       rewardRisk,
+      marginMode,
     });
-    return message === undefined ? undefined : { field: 'qty', message };
+    return message === undefined
+      ? undefined
+      : {
+          field: 'qty',
+          message,
+          // Candles on their way (#2514): not something to flash red about
+          soft: typeof stopPct !== 'number' && stopPct.unready === 'loading',
+        };
   };
 
   /**
@@ -2717,6 +2752,7 @@ export function PerpOrderPanel({
       stopPct,
       rewardRisk,
       leverage: levFor(side),
+      marginMode,
     });
     if (plan.kind === 'strategy') {
       send(plan.templateId);
@@ -3694,7 +3730,7 @@ export function PerpOrderPanel({
               lossUnit
                 ? t('perp-loss-qty-tip-v0-v1-v2', {
                     v0: `${defaultLoss} ${quote}`,
-                    v1: `${stopPct}%`,
+                    v1: stopPctText(stopPct),
                     v2: rewardRisk,
                   })
                 : undefined
@@ -3805,7 +3841,7 @@ export function PerpOrderPanel({
               <span className='flex min-w-0 items-center gap-1'>
                 <span className='truncate'>
                   {t('perp-quick-loss-note-v0-v1', {
-                    v0: `${stopPct}%`,
+                    v0: stopPctText(stopPct),
                     v1: rewardRisk,
                   })}
                 </span>

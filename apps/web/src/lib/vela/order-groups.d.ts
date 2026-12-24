@@ -10,6 +10,7 @@ export interface GroupInput {
     createdTs: number;
     interactive: boolean;
     phase: LinePhase | 'idle';
+    triggerLeg?: 'tp' | 'sl';
 }
 export interface OrderGroup {
     key: string;

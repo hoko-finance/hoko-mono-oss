@@ -527,6 +527,15 @@ export const fills = hoko.table(
      * existing rows are backfilled from public endpoints by a script (#775).
      */
     indexPrice: numeric('index_price'),
+    /**
+     * Set when the lot ledger left this fill out on purpose: it was stored
+     * behind the projection cursor, after reconciliation had already settled
+     * the ledger past it, so booking it would invent a position (see
+     * reconcileAgainstSnapshot in apps/api position-lots.ts). Such a fill has
+     * no lot and no close row pointing at it; the mark is what keeps it from
+     * being projected again every sync round. Null for every other fill
+     */
+    lotsSkippedAt: timestamp('lots_skipped_at', { withTimezone: true }),
     ts: timestamp('ts', { withTimezone: true }).notNull(),
   },
   (t) => [

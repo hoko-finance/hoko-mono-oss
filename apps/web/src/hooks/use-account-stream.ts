@@ -1,3 +1,4 @@
+import type { ExchangeId } from '@hoko/schemas';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { invalidateActivity } from '@/lib/activity';
@@ -56,9 +57,14 @@ export function accountPositionsChannel(accountId: string): string {
 export const ACCOUNT_ORDERS_CHANNEL = 'acct:me:orders';
 const EMPTY: readonly string[] = [];
 
-export function useAccountPositionsStream(active: boolean): void {
+export function useAccountPositionsStream(
+  active: boolean,
+  /** The venue whose picked account to follow; absent = the perps page's */
+  exchange?: ExchangeId,
+): void {
   const queryClient = useQueryClient();
-  const accountId = useTradeAccountId(usePerpExchange());
+  const perpsExchange = usePerpExchange();
+  const accountId = useTradeAccountId(exchange ?? perpsExchange);
   const positionsChannel = accountId
     ? accountPositionsChannel(accountId)
     : undefined;

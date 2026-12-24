@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { act, renderHook } from '@testing-library/react';
 import { useState } from 'react';
+import type { StopPct } from '@/lib/perp-loss-sizing';
 import { setupDom } from '../test/dom';
 
 // lib/trade-prefs pulls in the chart sync modules and lib/api, which reach
@@ -13,7 +14,7 @@ Object.assign(globalThis, {
 });
 const { useChartDraftTpsl } = await import('./perp-chart-draft-tpsl');
 type ChartPick = import('./perp-chart-pick-order').ChartPick;
-const { draftRiskNow } = await import('@/lib/trade-prefs');
+const { draftRiskNow, updateTradePrefs } = await import('@/lib/trade-prefs');
 const { draftLegKey } = await import('@/lib/vela/draft-tpsl');
 
 setupDom();
@@ -34,9 +35,9 @@ const DRAFT: ChartPick = {
   risk: { lossAmount: 10, lossUnit: true },
 };
 
-function setup(maxQty = 1) {
+function setup(maxQty = 1, stopPct: StopPct = 50, initial: ChartPick = DRAFT) {
   return renderHook(() => {
-    const [draft, setDraft] = useState<ChartPick | undefined>(DRAFT);
+    const [draft, setDraft] = useState<ChartPick | undefined>(initial);
     const hook = useChartDraftTpsl({
       draft,
       setDraft: (next) => setDraft(next),
@@ -53,6 +54,7 @@ function setup(maxQty = 1) {
         available: 1000,
         base: 'BTC',
         quote: 'USDT',
+        stopPct,
       },
     });
     return { hook, draft };
@@ -123,5 +125,47 @@ describe('a Loss-unit draft line (#1974), preset off', () => {
     });
     expect(result.current.draft?.tpsl).toBeUndefined();
     expect(result.current.draft?.risk).toBeUndefined();
+  });
+});
+
+describe('the preset’s stop-distance mode on ATR (#2514)', () => {
+  const bare: ChartPick = {
+    order: { side: 'buy', kind: 'limit' },
+    price: '100000.0',
+  };
+  const atr = { mult: 1.5, length: 14, interval: '1H' };
+  const dragTp = (r: ReturnType<typeof setup>['result'], price: number) => {
+    const { buttons, buttonDrag } = r.current.hook;
+    const id = String(buttons.find((b) => b.id === 'draft-drag-tp')?.id);
+    act(() => buttonDrag.move('pick', id, price));
+    act(() => r.current.hook.buttonDrag.end('pick', id, price));
+  };
+  afterEach(() => act(() => updateTradePrefs(() => ({}))));
+
+  test('a TP dragged out brings the SL at the ATR distance, whatever the leverage', () => {
+    act(() =>
+      updateTradePrefs(() => ({
+        draftRisk: { enabled: true, mode: 'costPct', stopBasis: 'atr' },
+      })),
+    );
+    const { result } = setup(1, { ...atr, changePct: 3 }, bare);
+    dragTp(result, 110_000);
+    expect(result.current.draft?.tpsl?.sl).toBe('97000.0');
+    expect(result.current.draft?.tpsl?.tp?.[0]?.price).toBe('110000.0');
+  });
+
+  test('no ATR: the TP isn’t taken either — never a draft without its stop', () => {
+    act(() =>
+      updateTradePrefs(() => ({
+        draftRisk: { enabled: true, mode: 'costPct', stopBasis: 'atr' },
+      })),
+    );
+    const { result } = setup(
+      1,
+      { ...atr, changePct: undefined, unready: 'failed' },
+      bare,
+    );
+    dragTp(result, 110_000);
+    expect(result.current.draft?.tpsl).toBeUndefined();
   });
 });

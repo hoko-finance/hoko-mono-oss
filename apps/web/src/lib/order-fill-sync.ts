@@ -66,6 +66,46 @@ export function ordersFilledAwaitingSync(
 }
 
 /**
+ * The same gap for a plan order that just triggered (2026-12-19): the
+ * position and the legs guarding it arrive on the fast path, while the plan
+ * list (`/positions/trigger-orders`'s `exchangeSide`, read from the
+ * `perp_plan_orders` ledger, not live from the exchange) only drops the plan
+ * when the reconciliation round settles. Meanwhile the chart drew the plan
+ * line `计划 卖 22.49 SOXL 45.26 → 市价` beside the entry line it had just
+ * become, and each attached leg twice (`止损 45.65 计划附带` and the
+ * position's own).
+ *
+ * The evidence is a platform leg of the plan (`tpsl.attached[].conditionalId`)
+ * listed in a position's `platformTpsl`: the engine puts a plan's attached
+ * leg on duty only once the plan has filled. Native legs (OKX
+ * `attachAlgoOrds`) are read back on the position under the order the
+ * trigger produced, with no link to the plan id, and a plan without TP/SL
+ * leaves no trace at all: those lines stay until the list catches up, as
+ * before (a plan must never vanish on a guess)
+ */
+export function plansTriggeredAwaitingSync(
+  plans: readonly {
+    planOrderId: string;
+    tpsl?: { attached: readonly { conditionalId?: string }[] };
+  }[],
+  positions: readonly { platformTpsl?: readonly { conditionalId: string }[] }[],
+): ReadonlySet<string> {
+  const onDuty = new Set<string>();
+  for (const p of positions) {
+    for (const l of p.platformTpsl ?? []) onDuty.add(l.conditionalId);
+  }
+  const out = new Set<string>();
+  if (onDuty.size === 0) return out;
+  for (const plan of plans) {
+    const landed = (plan.tpsl?.attached ?? []).some(
+      (l) => l.conditionalId !== undefined && onDuty.has(l.conditionalId),
+    );
+    if (landed) out.add(plan.planOrderId);
+  }
+  return out;
+}
+
+/**
  * How long an order may stay hidden on that evidence. The list normally
  * catches up within seconds (the reconciliation push, else the 10s poll);
  * past this the evidence is treated as wrong (a partial fill the
@@ -115,16 +155,32 @@ export function useOrdersFilledAwaitingSync(
   orders: Parameters<typeof ordersFilledAwaitingSync>[0],
   positions: Parameters<typeof ordersFilledAwaitingSync>[1],
 ): ReadonlySet<string> {
+  const candidates = useMemo(
+    () => ordersFilledAwaitingSync(orders, positions),
+    [orders, positions],
+  );
+  return useCappedHidden(candidates);
+}
+
+/** Plan orders to hide (plansTriggeredAwaitingSync), capped the same way */
+export function usePlansTriggeredAwaitingSync(
+  plans: Parameters<typeof plansTriggeredAwaitingSync>[0],
+  positions: Parameters<typeof plansTriggeredAwaitingSync>[1],
+): ReadonlySet<string> {
+  const candidates = useMemo(
+    () => plansTriggeredAwaitingSync(plans, positions),
+    [plans, positions],
+  );
+  return useCappedHidden(candidates);
+}
+
+function useCappedHidden(candidates: ReadonlySet<string>): ReadonlySet<string> {
   const firstSeen = useRef(new Map<string, number>());
   const [tick, setTick] = useState(0);
   const r = useMemo(() => {
     void tick;
-    return fillSyncHidden(
-      ordersFilledAwaitingSync(orders, positions),
-      firstSeen.current,
-      Date.now(),
-    );
-  }, [orders, positions, tick]);
+    return fillSyncHidden(candidates, firstSeen.current, Date.now());
+  }, [candidates, tick]);
   const { nextExpiry } = r;
   useEffect(() => {
     if (nextExpiry === undefined) return;

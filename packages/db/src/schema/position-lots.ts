@@ -182,6 +182,16 @@ export const positionLots = hoko.table(
      * per-account reads
      */
     index('position_lots_user_symbol_idx').on(t.userId, t.marketType, t.symbol),
+    /**
+     * "Did any lot open from this fill": the live projection asks it every
+     * round for recent fills behind its cursor (consumeLateFills in
+     * apps/api position-lots.ts). The unique key above leads with
+     * (account, symbol, side, mode), which a fill id alone can't use.
+     * Partial: genesis rows have no fill
+     */
+    index('position_lots_open_fill_idx')
+      .on(t.openFillId)
+      .where(sql`${t.openFillId} is not null`),
   ],
 );
 
@@ -389,6 +399,14 @@ export const positionLotCloses = hoko.table(
      * Detail lookup for "how was this lot closed" (PG doesn't auto-index FKs)
      */
     index('position_lot_closes_lot_idx').on(t.lotId),
+    /**
+     * "Did any close row come from this fill" (consumeLateFills, same as
+     * position_lots_open_fill_idx): the unique key leads with lot_id.
+     * Partial: reconcile and settlement rows have no fill
+     */
+    index('position_lot_closes_close_fill_idx')
+      .on(t.closeFillId)
+      .where(sql`${t.closeFillId} is not null`),
     /**
      * Review fetches rows by group (#785): once candidate groups are decided,
      * `close_group_key = any(...)` uses only this index to fetch those groups'

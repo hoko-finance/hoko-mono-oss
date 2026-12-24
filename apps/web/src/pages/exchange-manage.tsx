@@ -507,8 +507,10 @@ export function ExchangeManagePage() {
           className='md:w-100'
         >
           <div className='flex flex-col gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4'>
+            {/* Not "Account name": Apple's autofill took the field under it
+                for a username (lib/password-managers.ts) */}
             <div className='font-semibold text-sm'>
-              {t('exchange-account-name')}
+              {t('exchange-rename-account')}
             </div>
             <div className='text-[11px] text-muted-foreground'>
               {t('exchange-when-connect-several-accounts-same-exchange')}

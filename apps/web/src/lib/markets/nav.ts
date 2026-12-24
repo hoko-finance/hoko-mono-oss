@@ -1,5 +1,8 @@
+import { useLocation } from 'react-router-dom';
 import { useMediaQuery } from '@/hooks/use-media-query';
+import { isPopoutWindow } from '@/platform';
 import { useMarketsAccess } from './access';
+import { isSolo, layoutOfSearch } from './layout-names';
 
 /** The page's path: the route, the nav entry and the gate all key on it */
 export const MARKETS_PATH = '/markets';
@@ -23,4 +26,19 @@ export function useMarketsNavShown(): boolean {
   const wide = useMediaQuery(MARKETS_WIDE_QUERY);
   const allowed = useMarketsAccess({ enabled: wide });
   return allowed === true && wide;
+}
+
+/**
+ * This window shows one 「行情」 layout and no top navigation: opened for it
+ * from the layout menu. The desktop app's are told by the window's role, the
+ * shell builds their address and leaves the mark out. Only on the page
+ * itself: from any other the user has to be able to go on
+ */
+export function useSoloMarkets(): boolean {
+  const { pathname, search } = useLocation();
+  if (pathname !== MARKETS_PATH) return false;
+  const params = new URLSearchParams(search);
+  return (
+    isSolo(params) || (isPopoutWindow() && layoutOfSearch(params) !== undefined)
+  );
 }

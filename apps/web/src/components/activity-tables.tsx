@@ -114,10 +114,31 @@ export function ExecKindTag({ kind }: { kind?: string }) {
  */
 export function OrderOriginTag({
   origin,
+  triggerLeg,
 }: {
   origin: ActivityOrder['origin'];
+  /**
+   * The Hoko-monitored TP / SL leg that placed it (engine rows only, from
+   * the api): named outright, since a limit stop that rests unfilled must
+   * read as the stop, not as "some strategy order" (2026-12-19)
+   */
+  triggerLeg?: ActivityOrder['triggerLeg'];
 }) {
   if (origin === 'user') return null;
+  if (origin === 'engine' && triggerLeg) {
+    return (
+      <Hint
+        className='block font-sans text-[10px] text-warning'
+        text={t(
+          triggerLeg === 'tp'
+            ? 'order-placed-hoko-when-take-profit-fired'
+            : 'order-placed-hoko-when-stop-loss-fired',
+        )}
+      >
+        {t(triggerLeg === 'tp' ? 'tpsl-tp-triggered' : 'tpsl-sl-triggered')}
+      </Hint>
+    );
+  }
   return (
     <Hint
       className='block font-sans text-[10px] text-muted-foreground'
@@ -875,7 +896,7 @@ export function OrderHistoryTable({
                   {o.reduceOnly && (
                     <CardChip>{t('order-reduce-only')}</CardChip>
                   )}
-                  <OrderOriginTag origin={o.origin} />
+                  <OrderOriginTag origin={o.origin} triggerLeg={o.triggerLeg} />
                   <ExecKindTag kind={o.kind} />
                 </>
               }
@@ -950,7 +971,7 @@ export function OrderHistoryTable({
                 simulated={o.simulated}
                 after={<OrderNoteEntry order={o} className='ml-1.5' />}
               />
-              <OrderOriginTag origin={o.origin} />
+              <OrderOriginTag origin={o.origin} triggerLeg={o.triggerLeg} />
               <ExecKindTag kind={o.kind} />
             </td>
             <td className='py-2.5 pr-3 font-sans'>

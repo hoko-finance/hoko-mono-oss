@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   index,
+  integer,
   jsonb,
   text,
   timestamp,
@@ -171,6 +172,19 @@ export const perpPlanOrderRequests = hoko.table(
      * placed with the main order have no siblings and join no group.
      */
     ocoGroupId: uuid('oco_group_id'),
+    /**
+     * Order TTL (minutes); null = none. Expiry = `created_at + ttl`, the same
+     * basis as orders.ttl_minutes. The exchanges take no expiry on plan
+     * orders, so the api's scan (lib/perp-plan-ttl.ts) cancels them.
+     */
+    ttlMinutes: integer('ttl_minutes'),
+    /**
+     * When the TTL stopped needing attention: canceled at expiry, or found
+     * triggered / canceled by then. The ledger has no canceled state (a
+     * canceled plan order stays `placed` forever), so without this mark every
+     * expired row would be asked about on the exchange again each scan.
+     */
+    ttlSettledAt: timestamp('ttl_settled_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -215,6 +229,10 @@ export const perpPlanOrderRequests = hoko.table(
     index('perp_plan_order_requests_oco_idx')
       .on(t.exchangeAccountId, t.ocoGroupId)
       .where(sql`${t.ocoGroupId} is not null`),
+    // The expiry scan's set: rows with a TTL not settled yet (a handful)
+    index('perp_plan_order_requests_ttl_idx')
+      .on(t.createdAt)
+      .where(sql`${t.ttlMinutes} is not null and ${t.ttlSettledAt} is null`),
   ],
 );
 

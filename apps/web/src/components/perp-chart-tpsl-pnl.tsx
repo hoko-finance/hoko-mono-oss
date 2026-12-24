@@ -7,7 +7,7 @@ import { ladderPreviewText } from '@/lib/ladder-preview';
 import { fmtSignedUsd } from '@/lib/perp-format';
 import { fmtPrice } from '@/lib/price-format';
 import { truncFixed } from '@/lib/truncate';
-import type { LabelAnchor } from '@/lib/vela/perp-vela-chart';
+import type { LabelAnchor } from '@/lib/vela/chart-trading';
 
 /**
  * Estimated-PnL popover for TP/SL lines (#1044, decision #1035 item 2): the

@@ -3,11 +3,13 @@ import { fireEvent, render, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { t } from '@/i18n';
 import { setFiringLog, useFiringLogStore } from '@/lib/price-alerts/log';
+import { splitAlerts } from '@/lib/price-alerts/panel';
 import {
   applyFiredAlert,
   createPriceAlert,
   loadPriceAlerts,
   pausePriceAlert,
+  removePriceAlert,
   setPriceAlertsTransport,
   usePriceAlertsStore,
 } from '@/lib/price-alerts/store';
@@ -18,7 +20,7 @@ import {
   T0,
 } from '@/lib/price-alerts/test-fixtures';
 import { setupDom } from '../test/dom';
-import { FiringLog, PriceAlertPanelBody } from './price-alert-panel';
+import { EndedList, FiringLog, PriceAlertPanelBody } from './price-alert-panel';
 
 // Registered before setupDom's hooks (bun runs them in registration
 // order): the fake server's answers to this test's writes land, and the
@@ -55,6 +57,25 @@ function open() {
     </MemoryRouter>,
   );
   return { ui: within(r.baseElement as HTMLElement), onEdit, onOpened };
+}
+
+/**
+ * The "ended" tab's list on its own: Radix's tab switch doesn't swap the
+ * content under happy-dom (see the firing log's test)
+ */
+function openEnded() {
+  const r = render(
+    <MemoryRouter>
+      <EndedList
+        alerts={splitAlerts(alerts()).ended}
+        current={undefined}
+        tick={undefined}
+        onEdit={() => {}}
+        onOpened={() => {}}
+      />
+    </MemoryRouter>,
+  );
+  return { ui: within(r.container) };
 }
 
 const alerts = () => usePriceAlertsStore.getState().alerts;
@@ -107,7 +128,8 @@ describe('row actions follow the status', () => {
         triggeredAt: T0 + 1,
         lastTriggeredAt: T0 + 1,
       });
-    const { ui } = open();
+    const { ui } = openEnded();
+    expect(ui.getByText('BTC-USDT-PERP')).toBeTruthy();
     expect(buttonNames(ui)).toEqual([
       t('price-alert-rearm'),
       t('price-alert-row-edit'),
@@ -127,6 +149,47 @@ describe('row actions follow the status', () => {
     fireEvent.click(ui.getByRole('button', { name: t('price-alert-delete') }));
     expect(alerts()).toEqual([]);
     expect(onOpened).not.toHaveBeenCalled();
+  });
+});
+
+describe('ended alerts have their own tab', () => {
+  async function oneOfEach() {
+    const fired = createPriceAlert(newAlert(), T0);
+    const active = createPriceAlert(newAlert({ symbol: 'ETH-USDT-PERP' }), T0);
+    await settle();
+    if (fired)
+      applyFiredAlert({ ...fired, status: 'triggered', triggeredAt: T0 + 1 });
+    return { fired, active };
+  }
+
+  test('the alerts tab counts and lists only what is still running', async () => {
+    await oneOfEach();
+    const { ui } = open();
+    expect(
+      ui.getByRole('tab', { name: t('price-alert-tab-alerts', { n: '1' }) }),
+    ).toBeTruthy();
+    expect(
+      ui.getByRole('tab', { name: t('price-alert-tab-ended', { n: '1' }) }),
+    ).toBeTruthy();
+    expect(ui.getByText('ETH-USDT-PERP')).toBeTruthy();
+    expect(ui.queryByText('BTC-USDT-PERP')).toBeNull();
+  });
+
+  test('only ended ones left: does not say there are no alerts', async () => {
+    const { active } = await oneOfEach();
+    if (active) removePriceAlert(active.id);
+    const { ui } = open();
+    expect(ui.getByText(t('price-alert-empty-running'))).toBeTruthy();
+    expect(ui.queryByText(t('price-alert-empty-title'))).toBeNull();
+  });
+
+  test('clear removes the ended ones and leaves the running one', async () => {
+    const { active } = await oneOfEach();
+    const { ui } = openEnded();
+    fireEvent.click(
+      ui.getByRole('button', { name: t('price-alert-ended-clear') }),
+    );
+    expect(alerts().map((a) => a.id)).toEqual([active?.id ?? '']);
   });
 });
 

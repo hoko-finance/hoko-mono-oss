@@ -374,7 +374,9 @@ export function PerpSymbolPicker({
       </PopoverTrigger>
       <PopoverContent
         align='start'
-        className='w-72 p-0'
+        // Wider on touch: the ⋯ and the star keep their size, so the extra
+        // width all goes to the part of a row that selects the contract
+        className='pointer-coarse:w-80 w-72 max-w-[calc(100vw-1rem)] p-0'
         // Touch screens: don't open with the search box focused. Radix
         // focuses the first focusable element, the search input, when most
         // opens are a tap on a contract already listed (top N / watchlist).
@@ -488,7 +490,8 @@ export function PerpSymbolPicker({
                       close();
                     }}
                     className={cn(
-                      'gap-3 font-mono',
+                      // Touch-target floor, same as SelectItem's
+                      'pointer-coarse:min-h-11 gap-3 font-mono',
                       c.symbol === symbol && 'font-semibold text-primary',
                     )}
                   >

@@ -15,6 +15,7 @@ export interface DraggableOrderSource {
     reduceOnly?: boolean | undefined;
     createdTs?: number | undefined;
     exchangeCreatedTs?: number | undefined;
+    triggerLeg?: 'tp' | 'sl' | undefined;
 }
 export declare function isDraggableOrder(o: DraggableOrderSource): boolean;
 export declare function truncPriceToTick(price: number, tick: string | undefined): string | undefined;
@@ -39,6 +40,7 @@ export interface OrderLineModel {
     interactive: boolean;
     reduceOnly: boolean;
     createdTs: number;
+    triggerLeg?: 'tp' | 'sl';
 }
 export declare function orderLineModels(orders: readonly DraggableOrderSource[], ui: LineUiMap, opts?: {
     readOnly?: boolean;
@@ -46,3 +48,15 @@ export declare function orderLineModels(orders: readonly DraggableOrderSource[],
 export declare function releaseDrag(rawPrice: number, actualPrice: number, tick: string | undefined, now: number): LineUi | undefined;
 export declare function startAmend(line: LineUi | undefined, actualPrice: number, sentPrice: string | undefined, now: number): LineUi | undefined;
 export declare function startCancel(now: number): LineUi;
+export declare function triggeredTpslInputs(positions: readonly {
+    side: 'long' | 'short';
+    triggeredTpsl?: readonly {
+        leg: 'takeProfit' | 'stopLoss';
+        orderId: string;
+        price?: string | undefined;
+        quantity: string;
+        createdTs?: number | undefined;
+    }[] | undefined;
+}[]): OrderLineModel[];
+export declare function triggeredOrderId(exchangeOrderId: string): string;
+export declare function isTriggeredOrderId(id: string): boolean;

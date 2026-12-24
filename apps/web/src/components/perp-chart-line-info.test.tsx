@@ -157,6 +157,30 @@ describe('entry-line rows', () => {
     expect(s).toContain('80,100.0');
   });
 
+  test('no SL but an armed breakeven backstop: says it protects the rest, not "only liquidation"; a dormant one changes nothing', () => {
+    const rows = (effectiveTriggerPrice?: string) => {
+      const p = {
+        ...POS,
+        platformBackstops: [
+          {
+            conditionalId: '22222222-2222-4222-8222-222222222222',
+            ...(effectiveTriggerPrice ? { effectiveTriggerPrice } : {}),
+          },
+        ],
+      } as unknown as PerpPanelPosition;
+      const info = positionInfo(p, protectionLevels([p]), true, Date.now());
+      return textOf(
+        <PositionInfoRows info={info} position={p} tick='0.1' base='BTC' />,
+      );
+    };
+    const armed = rows('80096');
+    expect(armed).toContain(t('perp-chart-info-no-sl-backstop'));
+    expect(armed).not.toContain(t('perp-chart-info-no-sl'));
+    const dormant = rows();
+    expect(dormant).toContain(t('perp-chart-info-no-sl'));
+    expect(dormant).not.toContain(t('perp-chart-info-no-sl-backstop'));
+  });
+
   test('ladder (#2244): the next step row says where the stop goes after the next TP', () => {
     const next = { rung: 2, tpPrice: 84000, line: 81999.8, estimate: false };
     const info = positionInfo(POS, [], true, Date.now(), { rung: 1, next });

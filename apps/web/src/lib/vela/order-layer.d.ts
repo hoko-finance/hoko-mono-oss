@@ -23,6 +23,7 @@ export interface OrderLineDraw {
         text: string;
         tone?: 'up' | 'down';
         active?: boolean;
+        muted?: boolean;
     }[];
     draggable?: boolean;
     ref?: string;

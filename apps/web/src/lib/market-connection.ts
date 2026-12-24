@@ -1,6 +1,6 @@
 import { t } from '@/i18n';
 import type { MarketEnv } from '@/lib/market-live';
-import { FRESH_MS } from '@/stores/market';
+import { FRESH_MS, type WsQuota } from '@/stores/market';
 
 /**
  * What the desktop status bar says about the market push feed (#1852): pure
@@ -49,6 +49,7 @@ export interface MarketConnectionInput {
   lastPushAt: number | undefined;
   /** Market channels some page currently subscribes to */
   subscribed: number;
+  quota?: WsQuota | undefined;
   now: number;
 }
 
@@ -78,6 +79,11 @@ export function marketConnectionView(
 ): MarketConnectionView {
   const { status, downSince, connectedAt, lastPushAt, subscribed, now } = input;
   const everConnected = connectedAt !== undefined;
+  // Ahead of the status, which flips through connecting / connected on every
+  // retry. Not `down`: nothing is broken, the prices are polled
+  if (input.quota?.full) {
+    return { tone: 'warning', label: t('shell-feed-over-cap') };
+  }
   if (status === 'disconnected') {
     return {
       tone: 'down',
@@ -115,6 +121,14 @@ export function marketConnectionView(
     };
   }
   return { tone: 'up', label: t('shell-feed-connected') };
+}
+
+/** Why this window has no live feed, and what to do about it */
+export function overCapText(quota: WsQuota | undefined): string | undefined {
+  if (!quota?.full) return undefined;
+  return quota.max === undefined
+    ? t('shell-feed-over-cap-hint')
+    : t('shell-feed-over-cap-hint-n', { n: quota.max });
 }
 
 export interface FeedRow {

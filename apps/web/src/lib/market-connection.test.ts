@@ -6,6 +6,7 @@ import {
   groupFeeds,
   type MarketConnectionInput,
   marketConnectionView,
+  overCapText,
   STALE_AFTER_MS,
 } from './market-connection';
 
@@ -40,6 +41,25 @@ describe('fmtElapsed', () => {
 describe('marketConnectionView', () => {
   test('healthy: green, short label, nothing expanded', () => {
     expect(view({})).toEqual({ tone: 'up', label: t('shell-feed-connected') });
+  });
+
+  test('too many windows: the reason, whatever the retry is at (#2497)', () => {
+    for (const status of ['connecting', 'connected', 'disconnected'] as const) {
+      expect(view({ status, quota: { full: true, max: 8 } })).toEqual({
+        tone: 'warning',
+        label: t('shell-feed-over-cap'),
+      });
+    }
+    expect(overCapText({ full: true, max: 8 })).toBe(
+      t('shell-feed-over-cap-hint-n', { n: 8 }),
+    );
+    expect(overCapText({ full: true, max: undefined })).toBe(
+      t('shell-feed-over-cap-hint'),
+    );
+    // At the cap but in: nothing is wrong with this window
+    const quota = { full: false, count: 8, max: 8 } as const;
+    expect(view({ quota })).toEqual(view({}));
+    expect(overCapText(quota)).toBeUndefined();
   });
 
   test('disconnected: red, counts from downSince, shows the last push age', () => {

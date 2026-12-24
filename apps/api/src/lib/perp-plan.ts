@@ -190,11 +190,14 @@ export function refPriceOf(
   );
 }
 
-function perpRef(exchange: PerpTradeExchange, symbol: string): InstrumentRef {
+export function perpRef(
+  exchange: PerpTradeExchange,
+  symbol: string,
+): InstrumentRef {
   return { exchange, marketType: 'perp', symbol };
 }
 
-function privateClient(
+export function privateClient(
   exchange: PerpTradeExchange,
   credentials: ExchangeCredentials,
 ): PrivateTradingClient {
@@ -659,6 +662,7 @@ export async function placePerpPlanOrder(
     triggerDirection,
   };
   let ledgerId: string | undefined;
+  let ttl: PlanTtlFields | undefined;
   try {
     /**
      * **Ledger placeholder and platform legs in the same transaction**
@@ -692,6 +696,9 @@ export async function placePerpPlanOrder(
           clientOrderId,
           requestDigest,
           request: intent,
+          ...(req.ttlMinutes !== undefined
+            ? { ttlMinutes: req.ttlMinutes }
+            : {}),
           ...(opts.ocoGroupId ? { ocoGroupId: opts.ocoGroupId } : {}),
         })
         .returning();
@@ -715,6 +722,7 @@ export async function placePerpPlanOrder(
       return ledger;
     });
     ledgerId = row.id;
+    ttl = planTtlFields(row);
   } catch (err) {
     if (err instanceof LedgerPersistFailed)
       return fail(502, 'order_persist_failed');
@@ -915,6 +923,7 @@ export async function placePerpPlanOrder(
       { id: account.id, userId, exchange },
       result,
       intent,
+      ttl,
     );
     return { ok: true, result };
   } catch (err) {
@@ -1385,6 +1394,26 @@ export interface PlanLedgerEntry {
    * the only source that can say "is this reduce-only order a TP or an SL".
    */
   triggerDirection?: 'risesTo' | 'fallsTo';
+  /** The order's TTL and when it runs out (see planTtlFields) */
+  ttl?: PlanTtlFields;
+}
+
+type PlanTtlFields = Pick<PerpPlanOrder, 'ttlMinutes' | 'expiresTs'>;
+
+/**
+ * A ledger row's TTL as the panel row carries it; undefined = no TTL. Expiry
+ * counts from the ledger row's `created_at`, the same basis as the scan that
+ * cancels it (perp-plan-ttl.ts)
+ */
+export function planTtlFields(row: {
+  ttlMinutes?: number | null;
+  createdAt?: Date;
+}): PlanTtlFields | undefined {
+  if (!row.ttlMinutes || !row.createdAt) return undefined;
+  return {
+    ttlMinutes: row.ttlMinutes,
+    expiresTs: row.createdAt.getTime() + row.ttlMinutes * 60_000,
+  };
 }
 
 /**
@@ -1461,6 +1490,8 @@ export function indexPlanLedger(
     result: unknown;
     request?: unknown;
     ocoGroupId?: string | null;
+    ttlMinutes?: number | null;
+    createdAt?: Date;
   }[],
 ): PlanLedger {
   const byClientId = new Map<string, PlanLedgerEntry>();
@@ -1532,6 +1563,7 @@ export function indexPlanLedger(
       result?.tpsl && result.tpsl.carrier === 'platform'
         ? result.tpsl
         : undefined;
+    const ttl = planTtlFields(r);
     const entry: PlanLedgerEntry = {
       clientOrderId: r.clientOrderId,
       ...fields,
@@ -1543,6 +1575,7 @@ export function indexPlanLedger(
       ...(intent?.triggerDirection
         ? { triggerDirection: intent.triggerDirection }
         : {}),
+      ...(ttl ? { ttl } : {}),
       ackUnknown,
     };
     byClientId.set(r.clientOrderId, entry);
@@ -1671,6 +1704,7 @@ export function toPerpPlanOrder(
         platformTpsl?: PerpPlanAttachedTpsl;
         ocoGroupId?: string;
         triggerDirection?: 'risesTo' | 'fallsTo';
+        ttl?: PlanTtlFields;
       }
     | undefined,
 ): PerpPlanOrder {
@@ -1747,6 +1781,7 @@ export function toPerpPlanOrder(
      * (see indexPlanLedger's platformTpsl).
      */
     ...(local?.platformTpsl ? { tpsl: local.platformTpsl } : {}),
+    ...(local?.ttl ?? {}),
   };
 }
 
@@ -4455,6 +4490,8 @@ export async function cancelPlanOrderWithClient(args: {
       await ledgerIdsOfPlanOrder(exchangeAccountId, planOrderId),
       'plan_canceled',
     );
+    // Canceled for good: its TTL needs no further look at expiry
+    await settlePlanTtl({ exchangeAccountId, planOrderId });
     console.log(
       `[audit] perp plan order canceled user=${userId} exchange=${exchange} planOrdId=${planOrderId} symbol=${symbol}`,
     );
@@ -4477,6 +4514,39 @@ export async function cancelPlanOrderWithClient(args: {
     if (e instanceof AuthError) return fail(422, authFailureCode(e));
     return fail(502, upstreamMsg(e));
   }
+}
+
+/**
+ * Marks a plan order's TTL as needing no more attention (see `ttl_settled_at`
+ * in the schema). Rows without a TTL aren't touched. Never throws: a missed
+ * mark only means the expiry scan asks the exchange once more.
+ */
+export async function settlePlanTtl(
+  row: { id: string } | { exchangeAccountId: string; planOrderId: string },
+): Promise<void> {
+  await db
+    .update(perpPlanOrderRequests)
+    .set({ ttlSettledAt: new Date() })
+    .where(
+      and(
+        isNotNull(perpPlanOrderRequests.ttlMinutes),
+        isNull(perpPlanOrderRequests.ttlSettledAt),
+        ...('id' in row
+          ? [eq(perpPlanOrderRequests.id, row.id)]
+          : [
+              eq(
+                perpPlanOrderRequests.exchangeAccountId,
+                row.exchangeAccountId,
+              ),
+              eq(perpPlanOrderRequests.planOrderId, row.planOrderId),
+            ]),
+      ),
+    )
+    .catch((e) => {
+      console.warn(
+        `[perp-plan] settle ttl failed ${JSON.stringify(row)}: ${e instanceof Error ? e.message : e}`,
+      );
+    });
 }
 
 /**
@@ -4537,6 +4607,7 @@ export function planSnapshotSeedRow(
   result: PerpPlanOrderResult,
   intent: PerpPlanIntent,
   now = Date.now(),
+  ttl?: PlanTtlFields,
 ): typeof perpPlanOrders.$inferInsert {
   const nativeLegs =
     result.tpsl && (result.tpsl.carrier ?? 'native') === 'native'
@@ -4565,6 +4636,7 @@ export function planSnapshotSeedRow(
       ? { triggerDirection: intent.triggerDirection }
       : {}),
     ...(result.tpsl?.carrier === 'platform' ? { tpsl: result.tpsl } : {}),
+    ...(ttl ?? {}),
   };
   return {
     userId: account.userId,
@@ -4590,6 +4662,7 @@ export async function seedPlanSnapshot(
   account: { id: string; userId: string; exchange: ExchangeId },
   result: PerpPlanOrderResult,
   intent: PerpPlanIntent,
+  ttl?: PlanTtlFields,
 ): Promise<void> {
   try {
     // Raise the watermark before inserting: the in-flight reconciliation round
@@ -4598,7 +4671,7 @@ export async function seedPlanSnapshot(
     markMirrorPatched('plan', account.id);
     await db
       .insert(perpPlanOrders)
-      .values(planSnapshotSeedRow(account, result, intent))
+      .values(planSnapshotSeedRow(account, result, intent, Date.now(), ttl))
       .onConflictDoNothing();
   } catch (e) {
     console.warn(

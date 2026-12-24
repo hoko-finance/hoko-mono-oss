@@ -4,10 +4,12 @@ import {
   dropIndex,
   fitChipCount,
   mergeSubsetOrder,
+  moreSections,
   moveItem,
   moveToFront,
   sameOrder,
 } from './statusbar-watchlist';
+import { arrange } from './watchlist-groups';
 
 describe('fitChipCount', () => {
   // gap 4, "+N" button 30
@@ -104,5 +106,51 @@ describe('moveToFront', () => {
     expect(moveToFront(['X', 'A', 'B'], 'B')).toEqual(['B', 'X', 'A']);
     expect(moveToFront(['A', 'B'], 'Z')).toEqual(['A', 'B']);
     expect(sameOrder(moveToFront(['A', 'B'], 'A'), ['A', 'B'])).toBe(true);
+  });
+});
+
+describe('moreSections', () => {
+  const row = (base: string) => ({ symbol: `${base}-USDT-PERP`, base });
+  const item = (base: string, groupId: string | null) => ({
+    symbol: `${base}-USDT-PERP`,
+    groupId,
+  });
+  const groups = [
+    { id: 'a', name: 'Majors' },
+    { id: 'b', name: 'Elsewhere' },
+    { id: 'c', name: 'Memes' },
+  ];
+  const w = arrange(
+    [
+      item('PEPE', 'c'),
+      item('SOL', null),
+      item('BTC', 'a'),
+      item('XYZ', 'b'),
+      item('ETH', 'a'),
+    ],
+    groups,
+  );
+  // XYZ isn't listed on this exchange
+  const rows = ['SOL', 'ETH', 'PEPE', 'BTC'].map(row);
+  const shown = (query: string) =>
+    moreSections(w, rows, query).map((s) => [
+      s.name,
+      s.symbols.map((x) => x.split('-')[0]),
+    ]);
+
+  test('by group in display order, ungrouped last, none empty', () => {
+    expect(shown('')).toEqual([
+      ['Majors', ['BTC', 'ETH']],
+      ['Memes', ['PEPE']],
+      [null, ['SOL']],
+    ]);
+  });
+
+  test('search keeps the groups with a hit, by coin or contract name', () => {
+    expect(shown('PE')).toEqual([['Memes', ['PEPE']]]);
+    expect(shown('ETHUSDT')).toEqual([['Majors', ['ETH']]]);
+    expect(shown('DOGE')).toEqual([]);
+    // Not by the quote every name ends in
+    expect(shown('T')).toEqual([['Majors', ['BTC', 'ETH']]]);
   });
 });

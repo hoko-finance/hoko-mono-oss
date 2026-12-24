@@ -32,7 +32,10 @@ const probe = (headers, frames) => new Promise((resolve) => {
   const got = [];
   ws.onopen = () => { for (const f of frames) ws.send(JSON.stringify(f)); };
   ws.onmessage = (e) => {
-    got.push(JSON.parse(e.data));
+    const frame = JSON.parse(e.data);
+    // Sent unasked on every change (ws/hub.ts announceConnections)
+    if (frame.op === 'connections') return;
+    got.push(frame);
     if (got.length === frames.length) { resolve(got); ws.close(); }
   };
   ws.onerror = () => resolve('error');

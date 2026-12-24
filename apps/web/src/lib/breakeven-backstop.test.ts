@@ -288,6 +288,7 @@ describe('chart: an armed backstop is its own line, never merged with the breake
     expect(positionInfo(p, protectionLevels([p]), true, 0).protection).toEqual({
       tp: 0,
       sl: 1,
+      backstop: true,
       breakevenOn: true,
     });
   });

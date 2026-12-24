@@ -1,5 +1,9 @@
 import { displaySymbol, type PerpContract } from '@hoko/schemas';
 import {
+  Command,
+  CommandInput,
+  CommandItem,
+  CommandList,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -36,6 +40,7 @@ import {
   dropIndex,
   fitChipCount,
   mergeSubsetOrder,
+  moreSections,
   moveToFront,
   STRIP_QUOTE_POLL_MS,
   sameOrder,
@@ -45,6 +50,7 @@ import {
   useReorderPerpWatchlist,
   useTogglePerpWatch,
 } from '@/lib/user-preferences';
+import { EMPTY_WATCHLIST, type Watchlist } from '@/lib/watchlist-groups';
 import type { PerpCarryState } from '@/pages/perps';
 
 /**
@@ -52,7 +58,7 @@ import type { PerpCarryState } from '@/pages/perps';
  * Discussion #1773). Static chips "BTC +1.24%" for the favorites listed on
  * the current perp exchange — no ticker-tape scrolling, no auto-adding.
  * As many as fit the slot; the rest behind a trailing "+N" popover that
- * lists all of them. Click switches contract (or goes to the perps page
+ * lists all of them, by group and searchable. Click switches contract (or goes to the perps page
  * first); drag reorders; right-click offers remove / move to front.
  */
 export function StatusBarWatchlist() {
@@ -60,7 +66,8 @@ export function StatusBarWatchlist() {
   // and must not poll quotes nobody can see
   const desktop = useMediaQuery('(min-width: 768px)');
   const watchQ = usePerpWatchlist();
-  const watched = useMemo(() => watchQ.data?.symbols ?? [], [watchQ.data]);
+  const watchlist = watchQ.data ?? EMPTY_WATCHLIST;
+  const watched = watchlist.symbols;
   const exchange = usePerpExchange();
   const simulated = usePerpSimulated(exchange);
   /**
@@ -137,6 +144,7 @@ export function StatusBarWatchlist() {
   }
   return (
     <Strip
+      watchlist={watchlist}
       rows={rows}
       current={pageSymbol}
       onOpen={openContract}
@@ -155,6 +163,7 @@ function Hint({ text }: { text: string }) {
 }
 
 interface StripProps {
+  watchlist: Watchlist;
   rows: PerpContract[];
   current: string | null;
   onOpen: (symbol: string) => void;
@@ -164,6 +173,7 @@ interface StripProps {
 }
 
 function Strip({
+  watchlist,
   rows,
   current,
   onOpen,
@@ -212,9 +222,8 @@ function Strip({
     setFit(fitChipCount(widths, slot.getBoundingClientRect().width, moreW));
   });
 
-  // —— Drag (strip axis x, popover axis y) ——
+  // —— Drag (strip axis x; the popover has its own, axis y) ——
   const stripDrag = useDragReorder('x', onReorder);
-  const listDrag = useDragReorder('y', onReorder);
   /**
    * While dragging on the strip, the set of visible chips is frozen to the
    * one the drag started with, so a chip never moves into or out of "+N"
@@ -236,8 +245,8 @@ function Strip({
     setMenuOpen(true);
   };
 
-  const listOrder = listDrag.drag?.order ?? symbols;
   const [moreOpen, setMoreOpen] = useState(false);
+  const coarse = useMediaQuery('(pointer: coarse)');
 
   return (
     <div
@@ -311,61 +320,30 @@ function Strip({
               side='top'
               align='end'
               collisionPadding={12}
-              className='w-64 p-1 text-xs'
+              className='w-72 text-xs'
+              // Touch: opening must not raise the keyboard over the list
+              // (Radix focuses the search box otherwise); same as the
+              // contract picker
+              onOpenAutoFocus={(event) => {
+                if (!coarse) return;
+                event.preventDefault();
+                (event.currentTarget as HTMLElement | null)?.focus({
+                  preventScroll: true,
+                });
+              }}
             >
-              {/* Both actions it names are mouse-only (drag-reorder takes
-                  `pointerType === 'mouse'`, right-click needs a mouse), so
-                  it's shown by the device's primary input, not by screen
-                  size: `pointer: fine` holds on PCs incl. touchscreen
-                  laptops (primary input = trackpad / mouse) and not on
-                  iPad / Android tablets (primary input = finger) */}
-              <div className='pointer-fine:block hidden px-2 pt-1 pb-1.5 text-[11px] text-faint'>
-                {t('shell-watchlist-strip-hint')}
-              </div>
-              <div className='flex max-h-80 flex-col overflow-y-auto'>
-                {listOrder.map((s) => {
-                  const row = bySymbol.get(s);
-                  if (!row) return null;
-                  return (
-                    <button
-                      key={s}
-                      ref={listDrag.register(s)}
-                      type='button'
-                      onPointerDown={(e) =>
-                        listDrag.onPointerDown(e, s, listOrder)
-                      }
-                      onClick={() => {
-                        if (listDrag.consumeClick()) return;
-                        onOpen(s);
-                        setMoreOpen(false);
-                      }}
-                      onContextMenu={(e) => openMenu(e, s)}
-                      className={cn(
-                        'flex select-none items-center gap-2 rounded px-2 py-1.5 text-left font-mono transition-colors hover:bg-accent',
-                        s === current && 'font-semibold text-primary',
-                        listDrag.drag?.symbol === s && 'bg-accent opacity-60',
-                      )}
-                    >
-                      <span className='min-w-0 flex-1 truncate'>
-                        {displaySymbol(s)}
-                      </span>
-                      <span className='text-muted-foreground'>
-                        {fmtPrice(row.last, row.tickSize)}
-                      </span>
-                      <span
-                        className={cn(
-                          'w-16 text-right',
-                          Number(row.change24hPct) >= 0
-                            ? 'text-up'
-                            : 'text-down',
-                        )}
-                      >
-                        {fmtPct(row.change24hPct)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              <WatchlistMoreList
+                watchlist={watchlist}
+                rows={rows}
+                current={current}
+                coarse={coarse}
+                onOpen={(s) => {
+                  onOpen(s);
+                  setMoreOpen(false);
+                }}
+                onReorder={onReorder}
+                onMenu={openMenu}
+              />
             </PopoverContent>
           </Popover>
         )}
@@ -404,6 +382,140 @@ function Strip({
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
+  );
+}
+
+/**
+ * The "+N" popover: every favorite listed here, by group, with a search box
+ * on top. No groups: one flat list without headers.
+ *
+ * Dragging reorders inside a group only. Moving to another group is the
+ * contract picker's job; here a row dropped in one would jump back, as this
+ * order doesn't carry membership (lib/watchlist-groups.ts `withOrder`).
+ */
+export function WatchlistMoreList({
+  watchlist,
+  rows,
+  current,
+  coarse,
+  onOpen,
+  onReorder,
+  onMenu,
+}: {
+  watchlist: Watchlist;
+  rows: PerpContract[];
+  current: string | null;
+  /** Touch: cmdk must not follow the finger (why: perp-symbol-picker.tsx) */
+  coarse: boolean;
+  onOpen: (symbol: string) => void;
+  /** The new order of the rows shown in one group */
+  onReorder: (order: string[]) => void;
+  onMenu: (e: ReactMouseEvent, symbol: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const { drag, register, onPointerDown, consumeClick } = useDragReorder(
+    'y',
+    onReorder,
+  );
+  const bySymbol = useMemo(
+    () => new Map(rows.map((r) => [r.symbol, r])),
+    [rows],
+  );
+  const sections = useMemo(
+    () => moreSections(watchlist, rows, query.trim().toUpperCase()),
+    [watchlist, rows, query],
+  );
+  /**
+   * The popover grows upwards from the bar, so a list getting shorter while
+   * typing would move the search box down under the user's eyes: it keeps
+   * the height it opened with
+   */
+  const listRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (el) el.style.minHeight = `${el.offsetHeight}px`;
+  }, []);
+  return (
+    <Command
+      shouldFilter={false}
+      disablePointerSelection={coarse || drag !== null}
+      tabIndex={coarse ? undefined : -1}
+    >
+      <CommandInput
+        placeholder={t('perp-search-coin-e-g-btc-nvda')}
+        value={query}
+        onValueChange={setQuery}
+      />
+      {/* Both actions it names are mouse-only (drag-reorder takes
+          `pointerType === 'mouse'`, right-click needs a mouse), so it's shown
+          by the device's primary input, not by screen size: `pointer: fine`
+          holds on PCs incl. touchscreen laptops (primary input = trackpad /
+          mouse) and not on iPad / Android tablets (primary input = finger) */}
+      <div className='pointer-fine:block hidden px-3 pt-1.5 text-[11px] text-faint'>
+        {t('shell-watchlist-strip-hint')}
+      </div>
+      <CommandList ref={listRef} className='max-h-80 p-1'>
+        {sections.map((g) => {
+          const order =
+            drag && g.symbols.includes(drag.symbol) ? drag.order : g.symbols;
+          return (
+            <div key={g.id ?? 'ungrouped'}>
+              {watchlist.groups.length > 0 ? (
+                <div className='flex items-center gap-1 px-2 pt-1.5 pb-1 text-[11px] text-muted-foreground'>
+                  <span className='truncate'>
+                    {g.name ?? t('perp-ungrouped')}
+                  </span>
+                  <span className='shrink-0 text-faint'>
+                    · {g.symbols.length}
+                  </span>
+                </div>
+              ) : null}
+              {order.map((s) => {
+                const row = bySymbol.get(s);
+                if (!row) return null;
+                return (
+                  <CommandItem
+                    key={s}
+                    value={s}
+                    ref={register(s)}
+                    onPointerDown={(e) => onPointerDown(e, s, g.symbols)}
+                    onSelect={() => {
+                      if (!consumeClick()) onOpen(s);
+                    }}
+                    onContextMenu={(e) => onMenu(e, s)}
+                    className={cn(
+                      'pointer-coarse:min-h-11 font-mono text-xs',
+                      s === current && 'font-semibold text-primary',
+                      drag?.symbol === s && 'bg-accent opacity-60',
+                    )}
+                  >
+                    <span className='min-w-0 flex-1 truncate'>
+                      {displaySymbol(s)}
+                    </span>
+                    <span className='text-muted-foreground'>
+                      {fmtPrice(row.last, row.tickSize)}
+                    </span>
+                    <span
+                      className={cn(
+                        'w-16 text-right',
+                        Number(row.change24hPct) >= 0 ? 'text-up' : 'text-down',
+                      )}
+                    >
+                      {fmtPct(row.change24hPct)}
+                    </span>
+                  </CommandItem>
+                );
+              })}
+            </div>
+          );
+        })}
+        {sections.length === 0 ? (
+          <div className='py-5 text-center text-muted-foreground'>
+            {t('perp-no-match-watchlist')}
+          </div>
+        ) : null}
+      </CommandList>
+    </Command>
   );
 }
 

@@ -30,5 +30,5 @@ export declare function ChartBodyMenu({ ws, visibility, refocus, quickTrade, has
     visibility: ChartVisibility | ((chart: unknown) => ChartVisibility | undefined);
     refocus: () => void;
     quickTrade: () => boolean;
-    hasFills: () => boolean | undefined;
+    hasFills: (chart: unknown) => boolean | undefined;
 }): import("react").JSX.Element;

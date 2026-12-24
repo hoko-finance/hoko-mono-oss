@@ -668,6 +668,14 @@ export interface OrderGroupLabel {
    * How many are reduce-only: all → "只减" (RO), some → "只减 1/2" (RO 1/2)
    */
   reduceOnly: number;
+  /**
+   * Every order in the group was placed by a triggered Hoko TP / SL leg
+   * (`groupLabelInput`). The label leads with "止损已触发" / "止盈已触发" in
+   * place of the reduce-only mark: a limit stop whose price ran past it
+   * rests here unfilled while the position already shows no stop, and a
+   * bare "买 只减" reads as some other order (2026-12-19)
+   */
+  triggered?: 'tp' | 'sl';
 }
 
 /**
@@ -683,21 +691,25 @@ export function orderGroupText(
   opts?: CompactOpts,
 ): string {
   const side = g.side === 'buy' ? t('order-buy-short') : t('order-sell-short');
+  const leg = g.triggered
+    ? `${t(g.triggered === 'tp' ? 'tpsl-tp-triggered' : 'tpsl-sl-triggered')} `
+    : '';
   if (opts?.compact) {
     // `买×2 80,151.2 只减`: no size, and reduce-only as one short mark
     // whether all or some of the group are (the split is in the menu)
     const n = g.count > 1 ? `×${g.count}` : '';
-    const ro = g.reduceOnly > 0 ? ` ${t('perp-chart-ro-tag')}` : '';
-    return `${side}${n} ${fmtPrice(g.price, tick)}${ro}`;
+    const ro = !leg && g.reduceOnly > 0 ? ` ${t('perp-chart-ro-tag')}` : '';
+    return `${leg}${side}${n} ${fmtPrice(g.price, tick)}${ro}`;
   }
+  // A triggered leg's order is a close by nature; "只减" next to it is noise
   const roText =
-    g.reduceOnly === 0
+    leg || g.reduceOnly === 0
       ? ''
       : g.reduceOnly === g.count
         ? ` ${t('perp-chart-ro-tag')}`
         : ` ${t('perp-chart-ro-tag')} ${g.reduceOnly}/${g.count}`;
   const count = g.count > 1 ? ` ×${g.count}` : '';
-  return `${side}${count} ${fmtSize(g.quantity)} ${base}${roText}  ${fmtPrice(g.price, tick)}`;
+  return `${leg}${side}${count} ${fmtSize(g.quantity)} ${base}${roText}  ${fmtPrice(g.price, tick)}`;
 }
 
 /** Fields a plan order label needs */

@@ -173,5 +173,49 @@ describe.skipIf(!DB_UP)(
       // Deleting one frees a slot again
       expect((await lib.writeChartState(ME, IND, ['sma'])).ok).toBe(true);
     });
+
+    // Copies whose list save failed, half-finished deletions, layouts saved
+    // again by a device that hadn't heard they were deleted
+    test('saving the Markets layout list drops unlisted layouts, not ones just saved (#2488)', async () => {
+      await clearStates();
+      const layout = (id: string) => `markets:v1:${id}` as const;
+      const old = new Date(Date.now() - 25 * 60 * 60_000);
+      const doc = { charts: [] };
+      for (const id of ['listed01', 'orphan01']) {
+        await lib.writeChartState(ME, layout(id), doc, old);
+      }
+      // Saved, on its way to the list from another device
+      await lib.writeChartState(ME, layout('recent01'), doc);
+      await lib.writeChartState(ME, 'markets:v1', doc, old);
+      await lib.writeChartState(ME, IND, ['sma'], old);
+      await lib.writeChartState(OTHER, layout('orphan01'), doc, old);
+      const list = (items: object[]) =>
+        lib.writeChartState(ME, 'markets-layouts:v1', { version: 1, items });
+      const left = async (user: string) =>
+        (
+          await conn().execute<{ key: string }>(
+            sql`select key from hoko.chart_states where user_id = ${user}
+                 order by key`,
+          )
+        ).map((r) => r.key);
+
+      expect((await list([{ id: 'listed01', name: 'A' }])).ok).toBe(true);
+      expect((await left(ME)).sort()).toEqual(
+        [
+          IND,
+          'markets-layouts:v1',
+          'markets:v1',
+          layout('listed01'),
+          layout('recent01'),
+        ].sort(),
+      );
+      expect(await left(OTHER)).toEqual([layout('orphan01')]);
+
+      // The last layout deleted: an empty list clears them too
+      expect((await list([])).ok).toBe(true);
+      expect(await left(ME)).not.toContain(layout('listed01'));
+      expect(await left(ME)).toContain(layout('recent01'));
+      expect(await left(ME)).toContain('markets:v1');
+    });
   },
 );

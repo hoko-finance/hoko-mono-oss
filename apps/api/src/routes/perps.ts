@@ -2198,7 +2198,10 @@ export const perpsRoutes = router
   })
   .openapi(reverseRoute, async (c) => {
     const user = await ensureUser(c.get('privyDid'));
-    const result = await reversePerpPosition(user.id, c.req.valid('json'));
+    const result = await reversePerpPosition(user.id, c.req.valid('json'), {
+      // The reversed side's plan orders, as after a close
+      onSideFlat: cancelPlanLegsAfterPositionClosed,
+    });
     if (!result.ok) {
       return c.json(
         {

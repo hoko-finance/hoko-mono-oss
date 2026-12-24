@@ -25,9 +25,9 @@ import {
 import type { PositionCtx } from '@/lib/position-tpsl-rules';
 import { decimalsOf } from '@/lib/price-format';
 import { createSnapFeedback } from '@/lib/snap-feedback';
+import type { LineActionCallbacks } from '@/lib/vela/chart-trading';
 import type { OrderLineDraw } from '@/lib/vela/order-layer';
 import { snapPriceToTick } from '@/lib/vela/order-lines';
-import type { LineActionCallbacks } from '@/lib/vela/perp-vela-chart';
 import {
   type ChartPosition,
   dropRefusal,

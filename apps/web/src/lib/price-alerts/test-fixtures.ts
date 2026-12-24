@@ -6,6 +6,7 @@ import {
   resumeAlert,
 } from '@hoko/price-alerts';
 import {
+  isPriceAlertEnded,
   type PriceAlert,
   type PriceAlertFiring,
   priceAlert,
@@ -117,6 +118,13 @@ export function fakeServer() {
         for (const a of gone) rows.delete(a.id);
         return gone;
       }),
+    clearEnded: (ids) =>
+      write('clearEnded', () =>
+        ids.filter((id) => {
+          const a = rows.get(id);
+          return a !== undefined && isPriceAlertEnded(a) && rows.delete(id);
+        }),
+      ),
     clearFirings: () =>
       write('clearFirings', () => {
         firings = [];

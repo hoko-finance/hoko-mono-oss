@@ -1,3 +1,4 @@
+import type { PerpPlanOrder } from '@hoko/schemas';
 import { useEffect, useState } from 'react';
 import { t } from '@/i18n';
 
@@ -23,6 +24,21 @@ export function ttlHintText(ttlMinutes: number): string {
   return t('perp-v0-whatever-still-unfilled-expiry-cancelled', {
     v0: ttlTotalText(ttlMinutes),
   });
+}
+
+/**
+ * `TtlRemaining`'s props for a plan order; undefined = no TTL. Its clock
+ * starts at the ledger row, not at `createdTs` (the exchange's), so the start
+ * is worked back from `expiresTs`
+ */
+export function planTtl(
+  o: Pick<PerpPlanOrder, 'ttlMinutes' | 'expiresTs'>,
+): { createdTs: number; ttlMinutes: number } | undefined {
+  if (!o.ttlMinutes || !o.expiresTs) return undefined;
+  return {
+    createdTs: o.expiresTs - o.ttlMinutes * 60_000,
+    ttlMinutes: o.ttlMinutes,
+  };
 }
 
 /**

@@ -111,7 +111,7 @@ export declare function useQuickTradeSizing({ exchange, symbol, qty, order, minF
     leverage: import("../perp-order-qty").PerpLeveragePair;
     marginMode: "cross" | "isolated";
     qtyUnit: import("../perp-qty-unit").PerpQtyUnit;
-    stopPct: number;
+    stopPct: import("@/lib/perp-loss-sizing").StopPct;
     lossFeeRate: number | undefined;
     maxFor: (side: 'buy' | 'sell') => number;
     qtyFor: (side: 'buy' | 'sell') => number;

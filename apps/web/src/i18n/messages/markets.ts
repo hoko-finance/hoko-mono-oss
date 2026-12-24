@@ -8,6 +8,10 @@ import type { Messages } from './types';
 export const markets = {
   'markets-nav': { zh: '行情', en: 'Markets' },
   'markets-key-fullscreen': { zh: '切换全屏', en: 'Toggle full screen' },
+  'markets-fullscreen-hint': {
+    zh: '按 Esc 退出全屏',
+    en: 'Press Esc to exit full screen',
+  },
   'markets-axis-plus': {
     zh: '在此价画线或添加提醒',
     en: 'Draw a line or add an alert at this price',
@@ -25,6 +29,8 @@ export const markets = {
     en: 'Search symbols (⌘K); the symbol and interval apply to the selected window (click a window to select it)',
   },
   'markets-trade': { zh: '去交易', en: 'Trade' },
+  'markets-account': { zh: '交易账户', en: 'Trading account' },
+  'markets-view-only': { zh: '只看行情', en: 'Prices only' },
   // Desktop app only (#2338): a window's chart in an app window of its own
   'markets-open-in-window': { zh: '在新窗口打开', en: 'Open in New Window' },
   'markets-open-in-window-failed': {
@@ -42,6 +48,187 @@ export const markets = {
   'markets-save-rejected': {
     zh: '布局没能保存到账户（内容过大或存档已满），本机仍保留一份',
     en: "Couldn't save the layout to your account (too large or storage full); this device keeps a copy",
+  },
+  // Several named layouts (#2488). The default one's name in both languages
+  // is reserved in MARKETS_LAYOUT_RESERVED_KEYS (packages/schemas): change
+  // them together
+  'markets-layout-default': { zh: '默认布局', en: 'Default layout' },
+  'markets-layout-menu': { zh: '布局', en: 'Layout' },
+  'markets-layout-menu-hint': {
+    zh: '切换、新建和管理布局；每套布局各自保存窗口、标的和画线',
+    en: 'Switch, create and manage layouts; each one keeps its own windows, symbols and drawings',
+  },
+  // The window's title (tab, app window)
+  'markets-layout-window-title': {
+    zh: '{name} · 行情',
+    en: '{name} · Markets',
+  },
+  // Marks a layout another window has open
+  'markets-layout-in-use': { zh: '使用中', en: 'In use' },
+  'markets-layout-open-window': {
+    zh: '在新窗口打开',
+    en: 'Open in new window',
+  },
+  'markets-layout-open-window-v0': {
+    zh: '在新窗口打开「{v0}」',
+    en: 'Open “{v0}” in a new window',
+  },
+  // Desktop app: the layout is open in another of its windows
+  'markets-layout-show-window': {
+    zh: '切到已打开的窗口',
+    en: 'Go to its window',
+  },
+  'markets-layout-show-window-v0': {
+    zh: '切到「{v0}」所在的窗口',
+    en: 'Go to the window showing “{v0}”',
+  },
+  'markets-layout-open-window-in-use': {
+    zh: '「{name}」已经在另一个窗口打开了',
+    en: '“{name}” is already open in another window',
+  },
+  'markets-layout-open-window-blocked': {
+    zh: '没有看到新窗口打开，可能被浏览器拦下了。请允许本站打开弹出窗口，再点一次。',
+    en: 'The new window didn’t open; your browser may have blocked it. Allow pop-ups for this site, then try again.',
+  },
+  'markets-layout-new': { zh: '新建空白布局', en: 'New blank layout' },
+  'markets-layout-copy': { zh: '复制当前布局', en: 'Copy this layout' },
+  'markets-layout-rename': { zh: '重命名', en: 'Rename' },
+  'markets-layout-rename-v0': { zh: '重命名「{v0}」', en: 'Rename “{v0}”' },
+  'markets-layout-delete': { zh: '删除', en: 'Delete' },
+  'markets-layout-delete-v0': { zh: '删除「{v0}」', en: 'Delete “{v0}”' },
+  'markets-layout-delete-title': {
+    zh: '删除布局「{name}」？',
+    en: 'Delete the layout “{name}”?',
+  },
+  'markets-layout-delete-body': {
+    zh: '这套布局的窗口、指标和画线会一起删除，无法恢复。',
+    en: 'Its windows, indicators and drawings are deleted with it. This can’t be undone.',
+  },
+  'markets-layout-delete-in-use': {
+    zh: '它正在另一个窗口打开：删除后，那个窗口里的改动不再保存。',
+    en: 'It is open in another window: once deleted, changes made there are no longer saved.',
+  },
+  'markets-layout-deleting': { zh: '正在删除…', en: 'Deleting…' },
+  'markets-layout-loading': {
+    zh: '正在读取布局列表…',
+    en: 'Loading your layouts…',
+  },
+  'markets-layout-list-failed': {
+    zh: '布局列表没读到，可能不完整',
+    en: 'Couldn’t load your layouts; this list may be incomplete',
+  },
+  'markets-layout-list-retry': { zh: '重试', en: 'Retry' },
+  'markets-layout-limit': {
+    zh: '最多 {max} 套布局。删除一套后才能新建。',
+    en: 'Up to {max} layouts. Delete one to create another.',
+  },
+  'markets-layout-name': { zh: '布局名称', en: 'Layout name' },
+  'markets-layout-name-suggested': { zh: '布局 {n}', en: 'Layout {n}' },
+  'markets-layout-name-empty': { zh: '请输入名称', en: 'Enter a name' },
+  'markets-layout-name-long': {
+    zh: '名称最多 {max} 个字符',
+    en: 'Up to {max} characters',
+  },
+  'markets-layout-name-reserved': {
+    zh: '「{name}」是默认布局的名称，换一个吧',
+    en: '“{name}” is the default layout’s name. Pick another one.',
+  },
+  'markets-layout-name-taken': {
+    zh: '已经有叫「{name}」的布局了',
+    en: 'There’s already a layout named “{name}”',
+  },
+  'markets-layout-create': { zh: '创建', en: 'Create' },
+  'markets-layout-save': { zh: '保存', en: 'Save' },
+  'markets-layout-saving': { zh: '正在保存…', en: 'Saving…' },
+  'markets-layout-cancel': { zh: '取消', en: 'Cancel' },
+  'markets-layout-failed-retry': {
+    zh: '没能连上服务器，请稍后再试一次',
+    en: 'Couldn’t reach the server. Try again in a moment.',
+  },
+  'markets-layout-failed-rejected': {
+    zh: '你的账户没能存下（内容过大或存档已满）。删除不用的布局或画线后再试。',
+    en: 'Your account couldn’t store it (too large or storage full). Delete layouts or drawings you don’t need, then try again.',
+  },
+  'markets-layout-failed-missing': {
+    zh: '这套布局已经被删除了',
+    en: 'This layout has been deleted',
+  },
+  'markets-layout-failed-unreadable': {
+    zh: '布局列表由更新的版本保存，这个页面还读不了。请刷新页面更新后再试。',
+    en: 'Your layout list was saved by a newer version that this page can’t read. Reload to update, then try again.',
+  },
+  // The address names a layout the account doesn't have
+  'markets-layout-not-found': {
+    zh: '那套布局不存在或已被删除，已打开默认布局',
+    en: 'That layout doesn’t exist or was deleted. Showing the default layout.',
+  },
+  'markets-layout-readonly': {
+    zh: '这套布局正在另一个窗口使用，这里的改动不会保存',
+    en: 'This layout is in use in another window. Changes here aren’t saved.',
+  },
+  'markets-layout-free': {
+    zh: '使用这套布局的窗口已关闭，这里的改动还没有保存',
+    en: 'The window using this layout was closed. Changes here haven’t been saved.',
+  },
+  'markets-layout-deleted': {
+    zh: '这套布局已被删除，这里的改动不会保存',
+    en: 'This layout was deleted. Changes here aren’t saved.',
+  },
+  // Opened while the account's layout couldn't be read (lib/markets/state.ts)
+  'markets-layout-unread': {
+    zh: '还没读到账号里的布局，正在重试。这期间的改动不会保存',
+    en: 'Couldn’t load this layout from your account yet; retrying. Changes made meanwhile aren’t saved.',
+  },
+  'markets-layout-newer': {
+    zh: '已读到账号里的布局，和这里显示的不同。这里的改动还没有保存',
+    en: 'Your account’s layout has loaded and differs from what’s shown. Changes here haven’t been saved.',
+  },
+  'markets-layout-load-saved': {
+    zh: '载入账号里的布局',
+    en: 'Load the saved layout',
+  },
+  'markets-layout-take-over-hint': {
+    zh: '「改在这里编辑」会载入它最新保存的内容',
+    en: '“Edit here instead” loads its latest saved content',
+  },
+  'markets-layout-save-as': { zh: '另存为新布局', en: 'Save as new layout' },
+  // A popped-out chart window (desktop app)
+  'markets-popout-save-as': { zh: '另存为布局', en: 'Save as layout' },
+  'markets-popout-save-as-hint': {
+    zh: '这个窗口的画线和指标不会自动保存；另存为布局后，可以在「行情」页的布局菜单里打开',
+    en: 'This window’s drawings and indicators aren’t kept. Save them as a layout to open from the Markets page’s layout menu.',
+  },
+  'markets-popout-saved': {
+    zh: '已存为布局「{name}」，可在「行情」页的布局菜单里打开。这个窗口之后的改动不会存进去。',
+    en: 'Saved as the layout “{name}”. Open it from the Markets page’s layout menu. Later changes in this window aren’t added to it.',
+  },
+  'markets-layout-take-over': {
+    zh: '改在这里编辑',
+    en: 'Edit here instead',
+  },
+  'markets-layout-taking-over': {
+    zh: '正在接手（最多几秒）…',
+    en: 'Taking over (a few seconds at most)…',
+  },
+  'markets-layout-take-over-failed': {
+    zh: '没能接手这套布局，请再试一次',
+    en: 'Couldn’t take the layout over. Try again.',
+  },
+  'markets-layout-take-over-title': {
+    zh: '放弃这里的改动？',
+    en: 'Discard the changes made here?',
+  },
+  'markets-layout-take-over-body': {
+    zh: '继续会载入这套布局最新保存的内容，你在这个窗口里的改动不会保留。想留下它们，请先「另存为新布局」。',
+    en: 'This loads the layout’s latest saved content; the changes you made in this window are lost. To keep them, use “Save as new layout” first.',
+  },
+  'markets-layout-take-over-confirm': {
+    zh: '放弃改动并载入',
+    en: 'Discard and load',
+  },
+  'markets-layout-go-default': {
+    zh: '打开默认布局',
+    en: 'Open the default layout',
   },
   'markets-load-failed': {
     zh: '{symbol} 的 K 线加载失败，稍后会自动重试',
@@ -137,6 +324,7 @@ export const markets = {
     zh: '填 Key 后可搜：',
     en: 'Add a key to search:',
   },
+  'markets-search-turnover-24h': { zh: '24h 成交额', en: '24h turnover' },
   'markets-search-key-move': { zh: '选择', en: 'Move' },
   'markets-search-key-open': { zh: '打开', en: 'Open' },
   'markets-search-key-tab': { zh: '切换类别', en: 'Switch category' },

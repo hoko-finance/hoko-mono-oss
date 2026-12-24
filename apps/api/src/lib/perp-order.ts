@@ -3448,10 +3448,18 @@ export function planReverseLeg(leg: {
  * the actual fill size. If any step doesn't confirm a full close, it only
  * reports the intermediate state and never opens the reverse (see
  * planReverseLeg).
+ *
+ * `onSideFlat` is required here (optional for a close, which scripts also
+ * call): the close leg flattens the old side like any full close, and without
+ * the hook its exchange-side TP / SL plan orders rested until the reaper's 90s
+ * confirmation — reopening that side meanwhile would be closed by them (demo
+ * 2026-12-24, #2536). It runs beside the open leg and only takes the old
+ * side's orders, so the new position's own aren't touched.
  */
 export async function reversePerpPosition(
   userId: string,
   req: ReversePerpPositionRequest,
+  opts: Required<Pick<ClosePerpOpts, 'onSideFlat'>>,
 ): Promise<ReversePerpResult> {
   const { exchange, symbol } = req;
   if (!isPerpTradeExchange(exchange)) {
@@ -3494,7 +3502,7 @@ export async function reversePerpPosition(
         // required positionSide — after a successful reverse the position side
         // has flipped, so resending the same request is rejected with
         // no_position (see the schema comment)
-        {},
+        { onSideFlat: opts.onSideFlat },
       );
       if (!closed.ok) return closed;
       const close = closed.result;

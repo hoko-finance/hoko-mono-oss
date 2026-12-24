@@ -43,9 +43,10 @@ import {
 import { loadOrderTpslSummaries } from './option-activity';
 import { readFrozenTpslLegs } from './perp-order';
 import { syncAllIfStale } from './portfolio-positions';
+import { spentPlanHidden } from './spent-plan-overlay';
 import { notesForOrders, notesForPlanRows } from './trade-notes';
 
-const { fills, orders, perpPlanOrders } = schema;
+const { conditionalOrders, fills, orders, perpPlanOrders } = schema;
 
 /**
  * The **only data-fetch layer** for the cross-product activity feed: open
@@ -190,6 +191,44 @@ async function loadLastFillTimes(
 }
 
 /**
+ * Which platform protection leg placed each engine order on the page
+ * (`orders.conditional_order_id` → `conditional_orders.kind`).
+ *
+ * Why the list needs it: a limit-execution TP/SL leg that Hoko monitors
+ * triggers by placing an ordinary reduce-only limit order. If the price ran
+ * past the limit, that order rests unfilled while the leg is already spent —
+ * the position shows no stop-loss and the chart shows a plain "买 只减"
+ * (2026-12-19: a short's stop triggered, the buy limit sat under the market,
+ * and the user read it as "my stop-loss turned into some other order"). The
+ * row has to say it **is** the triggered stop.
+ *
+ * Only `tp` / `sl` legs give a value; entry / timed-close children are left
+ * unmarked. One primary-key query, only when such a row is on the page.
+ */
+async function triggerLegsByOrder(
+  rows: (typeof orders.$inferSelect)[],
+): Promise<Map<string, 'tp' | 'sl'>> {
+  const byCond = new Map<string, string[]>();
+  for (const r of rows) {
+    if (r.marketType !== 'perp' || !r.conditionalOrderId) continue;
+    const list = byCond.get(r.conditionalOrderId) ?? [];
+    list.push(r.id);
+    byCond.set(r.conditionalOrderId, list);
+  }
+  if (byCond.size === 0) return new Map();
+  const conds = await db
+    .select({ id: conditionalOrders.id, kind: conditionalOrders.kind })
+    .from(conditionalOrders)
+    .where(inArray(conditionalOrders.id, [...byCond.keys()]));
+  const out = new Map<string, 'tp' | 'sl'>();
+  for (const c of conds) {
+    if (c.kind !== 'tp' && c.kind !== 'sl') continue;
+    for (const id of byCond.get(c.id) ?? []) out.set(id, c.kind);
+  }
+  return out;
+}
+
+/**
  * DB order row → unified order row (`orderId` is the exchange id; the local
  * id gets its own column)
  */
@@ -203,6 +242,8 @@ function toActivityOrder(
    */
   livePerpTpsl?: PerpTpslLeg[],
   note?: TradeNoteView,
+  /** The platform TP/SL leg that placed this order (triggerLegsByOrder) */
+  triggerLeg?: 'tp' | 'sl',
 ): ActivityOrder {
   return {
     accountId: row.exchangeAccountId,
@@ -283,6 +324,7 @@ function toActivityOrder(
     origin:
       row.origin === 'user' && row.conditionalOrderId ? 'engine' : row.origin,
     ...(row.execKind ? { kind: row.execKind as ActivityOrder['kind'] } : {}),
+    ...(triggerLeg ? { triggerLeg } : {}),
     createdTs: row.createdAt.getTime(),
     updatedTs: row.updatedAt.getTime(),
     // Fill time comes from fill entries; absent = no fills at all, or entries
@@ -390,6 +432,9 @@ async function listOrdersPage(
   // Trade reasons (#1981): both lists, the history one is where an order
   // that filled at once is found to add one later. One indexed query
   const notes = await notesForOrdersSafe(userId, page);
+  // Both lists: open rows say "止损已触发，限价未成交", history rows say which
+  // leg closed the position
+  const triggerLegs = await triggerLegsByOrder(page);
   const last = page.at(-1);
   return {
     rows: page.map((r) =>
@@ -399,6 +444,7 @@ async function listOrdersPage(
         fillTimes.get(r.id),
         liveLegs.get(r.id),
         notes.get(r.id),
+        triggerLegs.get(r.id),
       ),
     ),
     ...(rows.length > limit && last
@@ -720,9 +766,13 @@ export async function listActivityTriggerOrders(
     planRows.length > TRIGGER_LIST_CAP || platform.nextCursor !== undefined;
 
   // Platform legs of plan orders as they are now, not as declared at
-  // placement (#1666: a dragged line snapped back to the frozen price)
+  // placement (#1666: a dragged line snapped back to the frozen price).
+  // Plans a sync round has just found gone from the exchange are dropped
+  // before its mirror rebuild catches up (spent-plan-overlay.ts)
   const planView = await overlayPlanPlatformLegs(
-    planRows.slice(0, TRIGGER_LIST_CAP),
+    planRows
+      .slice(0, TRIGGER_LIST_CAP)
+      .filter((r) => !spentPlanHidden(r.exchangeAccountId, r.planOrderId)),
   );
   // Ledger row (the note anchor) + note per plan row (#1981). This endpoint is
   // polled every 10s by the panels: a failure here leaves the fields off

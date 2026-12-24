@@ -1,4 +1,4 @@
-import type { CandlePriceType } from '@hoko/schemas';
+import { type CandlePriceType, pendingOrderTtlMinutes } from '@hoko/schemas';
 import { cn } from '@hoko/ui';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
@@ -11,10 +11,12 @@ import { useNeedsConfirm } from '@/lib/confirm-prefs';
 import { exchangeName } from '@/lib/exchanges';
 import { decStr, fmtSize } from '@/lib/perp-format';
 import {
+  atrLiqWarning,
   lossLegsBlockText,
   lossPickLegs,
   lossPickPlan,
   lossPickRows,
+  stopPctKey,
 } from '@/lib/perp-loss-sizing';
 import {
   isDeterministicPerpReject,
@@ -30,7 +32,11 @@ import { fmtPrice } from '@/lib/price-format';
 import { useCreatePerpAdhocTemplate } from '@/lib/tpsl-templates';
 import { tradeAccountLabel } from '@/lib/trade-account';
 import { tradeEnvLabel } from '@/lib/trade-env-label';
-import { useDraftRisk, useSlippagePct } from '@/lib/trade-prefs';
+import {
+  useDraftRisk,
+  usePendingOrderTtl,
+  useSlippagePct,
+} from '@/lib/trade-prefs';
 import {
   type DraftRiskSizing,
   draftMargin,
@@ -196,6 +202,9 @@ export function ChartPickOrder({
     usesMin,
   } = sizing;
   const slippagePct = useSlippagePct();
+  /** Trade settings › presets: unfilled after this long = canceled */
+  const ttl = usePendingOrderTtl();
+  const ttlMinutes = ttl ? pendingOrderTtlMinutes(ttl) : undefined;
   /** Bitget's limit price band, measured from the trigger (#1166) */
   const band = inst?.perp?.priceBand;
   /**
@@ -261,6 +270,7 @@ export function ChartPickOrder({
     leverage: lev,
     stopPct: sizing.stopPct,
     rewardRisk: riskPrefs.rewardRisk,
+    marginMode,
   };
   const lossPick = lossLed
     ? lossPickPlan({
@@ -274,6 +284,13 @@ export function ChartPickOrder({
   /** The stop + TP this order carries (with or without the loss-led size) */
   const lossLegs =
     lossPick ?? (lossLegsOn ? lossPickLegs(lossOrder) : undefined);
+  const lossLiqWarn = lossLegs
+    ? atrLiqWarning({
+        ...lossOrder,
+        price: lossLegs.anchor,
+        tick: inst?.tickSize,
+      })
+    : undefined;
   /**
    * The Loss unit's own checks: the legs for every order under it, then —
    * loss-led only — what sizeBlock does for a typed size
@@ -289,6 +306,7 @@ export function ChartPickOrder({
           stopPct: sizing.stopPct,
           leverage: lev,
           rewardRisk: riskPrefs.rewardRisk,
+          marginMode,
         }) ?? t('perp-loss-no-leverage')
       );
     if (!lossPick) return undefined;
@@ -336,6 +354,10 @@ export function ChartPickOrder({
     !form?.leverageSynced ||
     !inst ||
     !sizing.accountReady ||
+    // The ATR stop's candles (#2514): on their way, unlike failed / too few
+    (lossLegsOn &&
+      typeof sizing.stopPct !== 'number' &&
+      sizing.stopPct.unready === 'loading') ||
     // A typed / percentage size is capped by the exchange's max-open; the
     // minimum fallback isn't (a loss-amount size is, #1819 / #1974)
     ((!usesMin || riskQty !== undefined || lossLed) && !sizing.maxOpenReady);
@@ -364,10 +386,11 @@ export function ChartPickOrder({
     `${kind}:${side}:${price}:${limitPrice ?? ''}:${triggerSource}`,
     draftTpslSignature(tpsl),
     riskQty ?? '',
+    ttlMinutes ?? '',
     // The Loss unit (#1974): another amount / percent / ratio is another
     // order ("tier" = sized by the popover's percentage, already in `qty`)
     lossLegsOn
-      ? `${pickLoss ?? 'tier'}:${sizing.stopPct}:${riskPrefs.rewardRisk}:${lossPick?.quantity ?? ''}`
+      ? `${pickLoss ?? 'tier'}:${stopPctKey(sizing.stopPct)}:${riskPrefs.rewardRisk}:${lossPick?.quantity ?? ''}`
       : '',
   ]);
 
@@ -425,6 +448,7 @@ export function ChartPickOrder({
           quantity,
           marginMode,
           leverage: lev,
+          ...(ttlMinutes !== undefined ? { ttlMinutes } : {}),
           ...(templateId ? { templateId } : {}),
         });
         toastPerpPlaced(r, { side, reducing: false, base });
@@ -444,6 +468,7 @@ export function ChartPickOrder({
             : { execution: 'market' as const }),
           marginMode,
           leverage: lev,
+          ...(ttlMinutes !== undefined ? { ttlMinutes } : {}),
           ...(templateId ? { templateId } : {}),
         });
         toast.success(
@@ -578,6 +603,9 @@ export function ChartPickOrder({
     ...(lossLegs
       ? lossPickRows(lossLegs, riskPrefs.rewardRisk, inst?.tickSize)
       : []),
+    ...(lossLiqWarn
+      ? [[t('perp-loss-row-note'), lossLiqWarn] satisfies [string, string]]
+      : []),
     // The drawing's legs (#2077): what the one-off strategy will carry
     ...(fromPosition && tpsl
       ? ([
@@ -617,6 +645,15 @@ export function ChartPickOrder({
           ] satisfies [string, string],
         ]
       : []),
+    [
+      t('option-order-lifetime'),
+      ttl
+        ? t('perp-chart-pick-ttl-v0-v1', {
+            v0: ttl.value,
+            v1: t(ttl.unit === 'hour' ? 'option-hours' : 'option-minutes'),
+          })
+        : t('option-unlimited'),
+    ],
   ];
   const hint =
     kind === 'stop'

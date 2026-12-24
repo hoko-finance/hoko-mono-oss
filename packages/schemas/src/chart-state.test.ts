@@ -32,6 +32,7 @@ describe('chartStateKey: accepts only drawing and indicator keys', () => {
       'drawings:v1:okx:live:BTC-USDT-PERP',
       'drawings:v1:bitget:demo:ETH-USDT-PERP',
       'indicators:v1',
+      'option-indicators:v1',
       'layers:v1',
       'prefs:v1',
       'confirm:v1',
@@ -209,6 +210,37 @@ describe('trade:v1: server checks the shape of the order preferences (#1166)', (
   });
 });
 
+describe('trade:v1 pendingOrderTtl: expiry of chart-placed orders', () => {
+  const put = (pendingOrderTtl: unknown) =>
+    setChartStateRequest.safeParse({
+      key: TRADE_PREFS_KEY,
+      value: { pendingOrderTtl },
+    }).success;
+
+  test('a whole number of minutes or hours, or null for no expiry', () => {
+    expect(put(null)).toBe(true);
+    expect(put({ value: 15, unit: 'min' })).toBe(true);
+    expect(put({ value: 2, unit: 'hour' })).toBe(true);
+    // 30 days, in either unit
+    expect(put({ value: 43_200, unit: 'min' })).toBe(true);
+    expect(put({ value: 720, unit: 'hour' })).toBe(true);
+  });
+
+  test('rejects 0, fractions, unknown units, a bare number and over 30 days', () => {
+    for (const v of [
+      { value: 0, unit: 'min' },
+      { value: 1.5, unit: 'hour' },
+      { value: 1, unit: 'day' },
+      { value: 721, unit: 'hour' },
+      { value: 43_201, unit: 'min' },
+      { value: 15 },
+      15,
+    ]) {
+      expect(put(v)).toBe(false);
+    }
+  });
+});
+
 describe('trade:v1 draftRisk: chart draft order stop-loss & sizing preset (#1818)', () => {
   const put = (draftRisk: unknown) =>
     setChartStateRequest.safeParse({
@@ -252,6 +284,22 @@ describe('trade:v1 draftRisk: chart draft order stop-loss & sizing preset (#1818
     for (const v of [0, 81, 50.5, -1, 100, '50']) {
       expect(put({ costPct: v })).toBe(false);
     }
+  });
+
+  test('ATR stop (#2514): basis, multiple, length and interval', () => {
+    expect(
+      put({ stopBasis: 'atr', atrMult: 1.5, atrLength: 14, atrInterval: '1H' }),
+    ).toBe(true);
+    for (const v of [0.5, 2, 10]) expect(put({ atrMult: v })).toBe(true);
+    for (const v of [0, 0.4, 10.1, 1.55, '2'])
+      expect(put({ atrMult: v })).toBe(false);
+    for (const v of [2, 50]) expect(put({ atrLength: v })).toBe(true);
+    for (const v of [1, 51, 14.5]) expect(put({ atrLength: v })).toBe(false);
+    for (const v of ['1h', '1D', '1m'])
+      expect(put({ atrInterval: v })).toBe(false);
+    expect(put({ stopBasis: 'percent' })).toBe(false);
+    // Not a third mode: an older web build would drop the whole document
+    expect(put({ mode: 'atr' })).toBe(false);
   });
 
   test('loss amount: > 0, at most two decimals, no upper bound', () => {

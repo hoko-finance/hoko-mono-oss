@@ -30,6 +30,10 @@ import {
   stopPerpActivityScheduler,
 } from './lib/perp-activity';
 import {
+  startPlanTtlScheduler,
+  stopPlanTtlScheduler,
+} from './lib/perp-plan-ttl';
+import {
   startPerpPositionsStream,
   stopPerpPositionsStream,
 } from './lib/perp-positions-stream';
@@ -94,6 +98,9 @@ startOptionActivityScheduler();
 // orders/fills converge to final states through it even when the user is
 // offline
 startPerpActivityScheduler();
+// Plan orders past their TTL are canceled here: the exchanges take no expiry
+// on them (engine's TTL scan covers rows of `orders`, plan orders have none)
+startPlanTtlScheduler();
 // Private WS position changes (published by engine account-stream) → fast
 // sync → push to frontend (#353)
 startPerpPositionsStream();
@@ -243,6 +250,7 @@ async function shutdown(signal: string): Promise<void> {
   // UPDATE, so this goes before closing the DB
   await stopEditionSchedulers();
   await stopOptionActivityScheduler();
+  await stopPlanTtlScheduler();
   await stopPerpActivityScheduler();
 
   const drained = await Promise.race([

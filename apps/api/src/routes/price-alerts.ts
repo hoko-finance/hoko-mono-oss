@@ -6,6 +6,7 @@ import {
 } from '@hoko/price-alerts';
 import {
   priceAlert,
+  priceAlertClearEndedRequest,
   priceAlertCreateRequest,
   priceAlertDrawingAnchorsRequest,
   priceAlertDrawingRemoveRequest,
@@ -16,6 +17,7 @@ import {
 } from '@hoko/schemas';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import {
+  clearEndedPriceAlerts,
   clearPriceAlertFirings,
   createPriceAlert,
   deletePriceAlert,
@@ -266,6 +268,30 @@ const drawingRemove = createRoute({
   },
 });
 
+const clearEnded = createRoute({
+  method: 'post',
+  path: '/ended/clear',
+  middleware: [requireAuth, alertWriteRateLimit] as const,
+  request: {
+    body: {
+      content: { 'application/json': { schema: priceAlertClearEndedRequest } },
+    },
+  },
+  responses: {
+    200: {
+      description:
+        '一次删除多条已结束（已触发 / 已过期）的提醒；ids 里仍在生效或暂停的' +
+        '不删。返回实际删掉的 id',
+      content: {
+        'application/json': {
+          schema: z.object({ removed: z.array(z.uuid()) }),
+        },
+      },
+    },
+    400: validationErrorResponse,
+  },
+});
+
 const clearFirings = createRoute({
   method: 'post',
   path: '/firings/clear',
@@ -361,6 +387,14 @@ export const priceAlertsRoutes = new OpenAPIHono<AuthEnv>({
   .openapi(drawingRemove, async (c) => {
     const user = await ensureUser(c.get('privyDid'));
     const removed = await removeDrawingAlerts(user.id, c.req.valid('json'));
+    return c.json({ removed }, 200);
+  })
+  .openapi(clearEnded, async (c) => {
+    const user = await ensureUser(c.get('privyDid'));
+    const removed = await clearEndedPriceAlerts(
+      user.id,
+      c.req.valid('json').ids,
+    );
     return c.json({ removed }, 200);
   })
   .openapi(clearFirings, async (c) => {

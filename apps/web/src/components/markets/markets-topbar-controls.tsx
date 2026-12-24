@@ -4,8 +4,8 @@ import { ActionHint } from '@/components/hint';
 import { t } from '@/i18n';
 
 /**
- * The Markets page topbar's two bordered controls: the symbol search on
- * the left and 「去交易」 on the right. They sit on one line and read as a
+ * The Markets page topbar's bordered controls: the symbol search on the
+ * left, the account and 「去交易」 on the right. They sit on one line and read as a
  * pair, so their box is one class string (#2277): the same height on every
  * pointer, the same radius and border, the same text size.
  *
@@ -16,7 +16,8 @@ import { t } from '@/i18n';
  * primitive. The topbar row is the touch target here; 28px matches the
  * timeframe pins and layout button next to them.
  */
-const CONTROL_BOX = 'h-7 pointer-coarse:min-h-7 rounded-md border px-2 text-xs';
+export const CONTROL_BOX =
+  'h-7 pointer-coarse:min-h-7 rounded-md border px-2 text-xs';
 
 /**
  * Opens the symbol search (#2286): the window's contract in bold and its

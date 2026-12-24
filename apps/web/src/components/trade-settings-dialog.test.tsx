@@ -137,11 +137,14 @@ const PRESET_ROWS: readonly MessageKey[] = [
   'perp-trade-settings-draft-risk-actual-risk',
   // #2226
   'perp-trade-settings-draft-risk-include-fees',
-  // Always shown since #1972: the order form's Loss unit stops at it
+  // What the distance is measured by (#2514), then the stop percent (the
+  // default basis): always shown since #1972, the Loss unit stops at it
+  'perp-trade-settings-draft-risk-mode-stop-distance',
   'perp-trade-settings-draft-risk-mode-stop-pct',
   'perp-trade-settings-draft-risk-reward-risk',
   'perp-chart-split-ratio',
   'perp-trade-settings-slippage',
+  'perp-trade-settings-order-ttl',
 ];
 
 describe('entry points', () => {

@@ -1706,10 +1706,13 @@ describe('late closing fills reclaim reconciliation offset rows (#769)', () => {
     expect(r.closes[0]?.pnlBasis).toBe('unknown');
   });
 
-  test('live lots first: offsets live lots before reclaiming reconcile rows', () => {
+  test('force-closed rows first: the lot still open is what the snapshot shows after the fill', () => {
+    // Until this fix live lots went first: the fill closed them as well,
+    // although reconcile had already taken its quantity off the ledger, and
+    // the next round seeded them back as a genesis
     const r = run(
       [closeFill({ qty: 3 })],
-      [rc({ id: 'a', qty: 5, lotOpenQty: 5 })],
+      [rc({ id: 'a', qty: 2, lotOpenQty: 5 })],
       {
         openLots: [
           lot({
@@ -1723,10 +1726,69 @@ describe('late closing fills reclaim reconciliation offset rows (#769)', () => {
       },
     );
     expect(r.closes.map((c) => [c.lotId, c.qty])).toEqual([
-      ['live', 2],
-      ['lot-of-a', 1],
+      ['lot-of-a', 2],
+      ['live', 1],
     ]);
-    expect(r.reclaimed).toEqual([{ closeId: 'a', remainingQty: 4 }]);
+    expect(r.reclaimed).toEqual([{ closeId: 'a', remainingQty: 0 }]);
+  });
+
+  test('partial take-profit: reclaims its force-closed part and leaves the rest open', () => {
+    // Short 2, TP of 1 fills, the snapshot (1) arrives before the fill does
+    const r = run(
+      [closeFill({ qty: 1, reduceOnly: null })],
+      [rc({ id: 'a', lotId: 'live', qty: 1, lotOpenQty: 2 })],
+      {
+        hedged: false,
+        openLots: [
+          lot({
+            id: 'live',
+            side: 'short',
+            marginMode: 'isolated',
+            openQty: 2,
+            remainingQty: 1,
+          }),
+        ],
+      },
+    );
+    expect(r.closes).toHaveLength(1);
+    expect(r.closes[0]).toMatchObject({
+      lotId: 'live',
+      qty: 1,
+      pnlBasis: 'attributed',
+    });
+    expect(r.reclaimed).toEqual([{ closeId: 'a', remainingQty: 0 }]);
+    expect(r.lots).toEqual([]);
+  });
+
+  test('a genesis row waits for the lot this batch opened: open and close both late', () => {
+    const r = run(
+      [
+        fill({
+          id: 'open',
+          side: 'sell',
+          qty: 1,
+          price: 120,
+          ts: 6_000,
+          marginMode: 'isolated',
+        }),
+        closeFill({ qty: 1 }),
+      ],
+      [
+        rc({
+          id: 'g',
+          lotSource: 'genesis',
+          lotOpenedAt: 6_500,
+          lotEntryPrice: null,
+        }),
+      ],
+      { hedged: false },
+    );
+    expect(r.closes).toHaveLength(1);
+    expect(r.closes[0]).toMatchObject({
+      lotId: 'lot-1',
+      pnlBasis: 'attributed',
+    });
+    expect(r.reclaimed).toEqual([]);
   });
 
   test('two fills in one batch: the later sees the remainder after the earlier reclaim', () => {
@@ -1739,6 +1801,295 @@ describe('late closing fills reclaim reconciliation offset rows (#769)', () => {
     );
     expect(r.reclaimed).toEqual([{ closeId: 'a', remainingQty: 0 }]);
     expect(r.lots.filter((l) => l.source === 'genesis')).toHaveLength(1);
+  });
+});
+
+/**
+ * Fills stored behind the projection cursor (consumeLateFills): later fills
+ * on the account were projected first, so the batch may meet lots opened
+ * after it. Local paper OKX ETH-USDT-PERP 2026-12-18: short 2.941 opened
+ * 22:41:41, its attached SL bought it back 22:45:15, the fills were stored
+ * 22:45:54 behind an option fill from 22:45:17.
+ */
+describe('fills stored behind the cursor (lateFills)', () => {
+  const OPEN_AT = 1_000;
+  const SL_AT = 5_000;
+  const slFill = (over: Partial<ProjectionFill> = {}) =>
+    fill({
+      id: 'sl',
+      side: 'buy',
+      qty: 2.941,
+      price: 1527.24,
+      ts: SL_AT,
+      reduceOnly: true,
+      marginMode: 'isolated',
+      ...over,
+    });
+  const short = (over: Partial<ProjectionLot> & { id: string }) =>
+    lot({
+      side: 'short',
+      marginMode: 'isolated',
+      openedAt: OPEN_AT,
+      openQty: 2.941,
+      remainingQty: 2.941,
+      entryPrice: 1519.79,
+      ...over,
+    });
+  const run = (
+    openLots: ProjectionLot[],
+    batch: ProjectionFill[],
+    extra: {
+      lateFills?: boolean;
+      reconciledCloses?: ReconciledClose[];
+    } = {},
+  ) => {
+    resetIds();
+    return projectFills({ openLots, batch, usdQuoted: true, newId, ...extra });
+  };
+
+  test('paper ETH repro: the late SL closes the lot it was attached to, attributed', () => {
+    const r = run([short({ id: 'eth' })], [slFill()], { lateFills: true });
+    expect(r.closes).toHaveLength(1);
+    expect(r.closes[0]).toMatchObject({
+      lotId: 'eth',
+      closeFillId: 'sl',
+      pnlBasis: 'attributed',
+    });
+    expect(r.closes[0]?.realizedPnlUsd).toBeCloseTo(
+      (1519.79 - 1527.24) * 2.941,
+      6,
+    );
+    expect(r.lots.filter((l) => l.source === 'genesis')).toHaveLength(0);
+  });
+
+  test('a real lot opened after the late fill is out of reach (no inverted write-off)', () => {
+    // The real lot was written off by reconcile already; what is left open is
+    // a short the user opened after the SL fired
+    const reopened = short({ id: 'reopen', openedAt: SL_AT + 2_000 });
+    const late = run([reopened], [slFill()], { lateFills: true });
+    expect(late.closes.map((c) => c.lotId)).not.toContain('reopen');
+    // Reduce-only with nothing in reach: genesis, as for any unmatched close
+    expect(late.lots.filter((l) => l.source === 'genesis')).toHaveLength(1);
+
+    // In cursor order the same lot would be taken: the guard is opt-in
+    const ordered = run([reopened], [slFill()]);
+    expect(ordered.closes.map((c) => c.lotId)).toEqual(['reopen']);
+  });
+
+  test('a genesis opened after the late fill stays in reach (it stands for an older position)', () => {
+    const g = short({
+      id: 'g',
+      source: 'genesis',
+      openedAt: SL_AT + 30_000,
+      entryPrice: null,
+    });
+    const r = run([g], [slFill()], { lateFills: true });
+    expect(r.closes.map((c) => c.lotId)).toEqual(['g']);
+  });
+
+  test('reconcile rows: reclaimed on a lot opened before the fill, not on one opened after it', () => {
+    const rc = (id: string, lotOpenedAt: number): ReconciledClose => ({
+      id,
+      lotId: `lot-of-${id}`,
+      side: 'short',
+      marginMode: 'isolated',
+      qty: 2.941,
+      closedAt: SL_AT + 39_000,
+      lotOpenedAt,
+      lotOpenQty: 2.941,
+      lotEntryPrice: 1519.79,
+      lotEntryFee: 0,
+      lotFeeCurrency: 'USDT',
+      simulated: false,
+      lotSource: 'hoko',
+    });
+    // Only a row on a lot opened after the fill: out of reach when late,
+    // taken in cursor order (the guard is opt-in)
+    const late = run([], [slFill()], {
+      lateFills: true,
+      reconciledCloses: [rc('after', SL_AT + 1)],
+    });
+    expect(late.reclaimed).toEqual([]);
+    expect(late.lots.filter((l) => l.source === 'genesis')).toHaveLength(1);
+    const ordered = run([], [slFill()], {
+      reconciledCloses: [rc('after', SL_AT + 1)],
+    });
+    expect(ordered.reclaimed).toEqual([{ closeId: 'after', remainingQty: 0 }]);
+
+    // Both: the one opened before the fill is reclaimed, attributed
+    const r = run([], [slFill()], {
+      lateFills: true,
+      reconciledCloses: [rc('after', SL_AT + 1), rc('before', OPEN_AT)],
+    });
+    expect(r.reclaimed).toEqual([{ closeId: 'before', remainingQty: 0 }]);
+    expect(r.closes).toHaveLength(1);
+    expect(r.closes[0]?.lotId).toBe('lot-of-before');
+    expect(r.closes[0]?.pnlBasis).toBe('attributed');
+  });
+
+  /** A reconcile row on `lotId`, written after the late fill */
+  const forced = (over: Partial<ReconciledClose>): ReconciledClose => ({
+    id: 'rc',
+    lotId: 'eth',
+    side: 'short',
+    marginMode: 'isolated',
+    qty: 1,
+    closedAt: SL_AT + 39_000,
+    lotOpenedAt: OPEN_AT,
+    lotOpenQty: 2.941,
+    lotEntryPrice: 1519.79,
+    lotEntryFee: 0,
+    lotFeeCurrency: 'USDT',
+    simulated: false,
+    lotSource: 'hoko',
+    ...over,
+  });
+
+  test('a late partial take-profit takes its force-closed row, not the part still open', () => {
+    // Position 2.941, TP of 1 filled, reconcile force-closed 1: 1.941 left,
+    // as in the snapshot
+    const eth = short({ id: 'eth', remainingQty: 1.941 });
+    const r = run([eth], [slFill({ qty: 1 })], {
+      lateFills: true,
+      reconciledCloses: [forced({})],
+    });
+    expect(r.reclaimed).toEqual([{ closeId: 'rc', remainingQty: 0 }]);
+    expect(r.closes).toHaveLength(1);
+    expect(r.closes[0]).toMatchObject({ qty: 1, pnlBasis: 'attributed' });
+    // The open part isn't touched: ledger still equals the snapshot
+    expect(r.lots).toEqual([]);
+  });
+
+  test('one fill over both the force-closed and the open part of a lot: one close row', () => {
+    // The table takes one row per (lot, fill): two would lose the second
+    const r = run(
+      [short({ id: 'eth', remainingQty: 1.941 })],
+      [slFill({ fee: 2.941 })],
+      { lateFills: true, reconciledCloses: [forced({})] },
+    );
+    expect(r.closes).toHaveLength(1);
+    expect(r.closes[0]?.qty).toBeCloseTo(2.941, 9);
+    expect(r.closes[0]?.fee).toBeCloseTo(2.941, 9);
+    expect(r.closes[0]?.realizedPnlUsd).toBeCloseTo(
+      (1519.79 - 1527.24) * 2.941 - 2.941,
+      6,
+    );
+    expect(r.lots[0]).toMatchObject({ id: 'eth', remainingQty: 0 });
+  });
+
+  test('a late open and its late close settle each other before any force-closed row', () => {
+    // The genesis that stood in for the open was already force-closed
+    const open = fill({
+      id: 'op',
+      side: 'sell',
+      qty: 1,
+      price: 1519.79,
+      ts: OPEN_AT,
+      marginMode: 'isolated',
+    });
+    const r = run([], [open, slFill({ qty: 1 })], {
+      lateFills: true,
+      reconciledCloses: [
+        forced({
+          lotId: 'g',
+          lotSource: 'genesis',
+          lotOpenedAt: OPEN_AT + 1_000,
+          lotEntryPrice: null,
+        }),
+      ],
+    });
+    expect(r.closes).toHaveLength(1);
+    expect(r.closes[0]).toMatchObject({
+      lotId: 'lot-1',
+      pnlBasis: 'attributed',
+    });
+    expect(r.reclaimed).toEqual([]);
+  });
+
+  test('nothing force-closed: FIFO holds, a lot of the same batch does not jump the queue', () => {
+    const add = fill({
+      id: 'add',
+      side: 'sell',
+      qty: 1,
+      price: 1530,
+      ts: OPEN_AT + 1_000,
+      marginMode: 'isolated',
+    });
+    const r = run(
+      [short({ id: 'old', openQty: 1, remainingQty: 1 })],
+      [add, slFill({ qty: 1 })],
+      { lateFills: true },
+    );
+    expect(r.closes.map((c) => c.lotId)).toEqual(['old']);
+  });
+
+  const atSnapshot = (openLots: ProjectionLot[], snapshotQty: number) =>
+    reconcileAgainstSnapshot({
+      openLots,
+      snapshotQty,
+      at: SL_AT + 60_000,
+      newId,
+      label: 'ETH',
+      side: 'long',
+      marginMode: 'isolated',
+      simulated: false,
+    });
+
+  test('a late close with nothing in reach leaves no phantom lot behind', () => {
+    // An exchange-side close carries no reduce-only flag; the only short is
+    // one the user opened after it. The remainder opens a long, as in cursor
+    // order, but marked: the ledger already held a newer lot
+    const batch = [slFill({ reduceOnly: null })];
+    resetIds();
+    const r = projectFills({
+      openLots: [short({ id: 'reopen', openedAt: SL_AT + 2_000 })],
+      batch,
+      usdQuoted: true,
+      newId,
+      lateFills: true,
+      newestLotAt: new Map([['isolated', SL_AT + 2_000]]),
+    });
+    expect(r.lots).toHaveLength(1);
+    expect(r.lots[0]).toMatchObject({ side: 'long', overtaken: true });
+
+    // The snapshot has no long: dropped, no "unattributable" row
+    const gone = atSnapshot(r.lots, 0);
+    expect(gone.droppedLotIds).toEqual(['lot-1']);
+    expect(gone.closes).toEqual([]);
+    // It does have one: a real open, kept
+    expect(atSnapshot(r.lots, 2.941)).toEqual({
+      lots: [],
+      closes: [],
+      warnings: [],
+    });
+  });
+
+  test('without later activity the lot is force-closed as before, so its own late close can still claim it', () => {
+    const r = run([], [slFill({ reduceOnly: null })], { lateFills: true });
+    expect(r.lots[0]?.overtaken).toBeUndefined();
+    const forcedClose = atSnapshot(r.lots, 0);
+    expect(forcedClose.droppedLotIds).toBeUndefined();
+    expect(forcedClose.closes).toHaveLength(1);
+  });
+
+  test('dropping comes before force-closing, and only takes whole untouched lots', () => {
+    const long = (over: Partial<ProjectionLot> & { id: string }) =>
+      lot({ marginMode: 'isolated', openQty: 1, remainingQty: 1, ...over });
+    // Real lot 1 + overtaken 1 against a snapshot of 1: the real one stays
+    const r = atSnapshot(
+      [long({ id: 'real' }), long({ id: 'late', overtaken: true })],
+      1,
+    );
+    expect(r.droppedLotIds).toEqual(['late']);
+    expect(r.closes).toEqual([]);
+    expect(r.lots).toEqual([]);
+    // Partly closed by a fill already: it was real, so it is force-closed
+    const used = atSnapshot(
+      [long({ id: 'late', openQty: 2, overtaken: true })],
+      0,
+    );
+    expect(used.droppedLotIds).toBeUndefined();
+    expect(used.closes).toHaveLength(1);
   });
 });
 

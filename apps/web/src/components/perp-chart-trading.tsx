@@ -34,6 +34,7 @@ import type { OrderDragCallbacks } from '@/lib/vela/order-interaction';
 import type { OrderLineDraw } from '@/lib/vela/order-layer';
 import {
   isDraggableOrder,
+  isTriggeredOrderId,
   type LineUi,
   type LineUiMap,
   orderLineModels,
@@ -42,6 +43,7 @@ import {
   snapPriceToTick,
   startAmend,
   startCancel,
+  triggeredTpslInputs,
 } from '@/lib/vela/order-lines';
 import {
   hasOrderTpslLeg,
@@ -367,10 +369,16 @@ export function useChartTrading({
     () =>
       // Until the tick is known, lines are read-only: a drag would snap to
       // nothing and send the raw pointer price (8 decimals, off the grid)
-      orderLineModels(openOrders, ui, {
-        readOnly: readOnly || tick === undefined,
-      }),
-    [openOrders, ui, readOnly, tick],
+      [
+        ...orderLineModels(openOrders, ui, {
+          readOnly: readOnly || tick === undefined,
+        }),
+        // Orders the exchange placed for a triggered limit TP / SL that still
+        // rest (read-only; not in the open-order list, see
+        // triggeredTpslInputs)
+        ...triggeredTpslInputs(positions),
+      ],
+    [openOrders, ui, readOnly, tick, positions],
   );
   const groups = useMemo(() => groupOrders(inputs, tick), [inputs, tick]);
   const groupsRef = useRef(groups);
@@ -415,6 +423,9 @@ export function useChartTrading({
           kind: 'order' as const,
           price: g.price,
           tone: g.side === 'buy' ? ('up' as const) : ('down' as const),
+          // A triggered stop's order wears the stop's colour on its tag, so
+          // it doesn't pass for an ordinary buy (groupLabelInput's triggered)
+          ...triggeredTone(g),
           phase: g.phase,
           interactive: g.interactive,
           label: groupLabel(g, base, tick, compact),
@@ -731,6 +742,12 @@ export function useChartTrading({
         return o && isDraggableOrder(o) ? [o.orderId] : [];
       });
       const groupIds = g.orders.map((m) => m.orderId);
+      // Only exchange-placed orders of a triggered TP / SL: nothing Hoko
+      // can act on or describe beyond the label, so say where to handle it
+      if (groupIds.every(isTriggeredOrderId)) {
+        toast.info(t('perp-chart-triggered-tpsl-order-readonly'));
+        return;
+      }
       // Nothing here can be amended / canceled from the chart: still open the
       // dialog when there's something to read (touch has no hover card —
       // a post-only order's info would otherwise never show); the dialog
@@ -990,6 +1007,9 @@ export function useChartTrading({
       const o = find(id);
       return o ? [o] : [];
     });
+    // A group of exchange-placed triggered TP / SL orders has no listed
+    // order to describe (triggeredTpslInputs): no card
+    if (orders.length === 0) return undefined;
     const info = exchange
       ? orderGroupInfo(orders, positions, ref, exchange, feeRate)
       : undefined;
@@ -1210,6 +1230,16 @@ function groupLabel(
     return `${t('perp-chart-canceling')} ${fmtPrice(g.price, tick)}`;
   }
   return orderGroupText(groupLabelInput(g), base, tick, { compact });
+}
+
+/**
+ * Tag colour of a group placed by a triggered TP / SL leg: the leg's
+ * colour (TP up, SL down), whatever the order side
+ */
+function triggeredTone(g: OrderGroup): { labelTone?: 'up' | 'down' } {
+  const leg = groupLabelInput(g).triggered;
+  if (!leg) return {};
+  return { labelTone: leg === 'tp' ? 'up' : 'down' };
 }
 
 /**

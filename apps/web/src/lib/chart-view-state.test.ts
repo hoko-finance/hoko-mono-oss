@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import {
   cellViewKey,
+  marketsScope,
+  readActivityHeight,
   readChartExpanded,
   readLegendFolded,
   readMaximizedCell,
   readMaximizedPane,
   type ViewStorage,
+  writeActivityHeight,
   writeChartExpanded,
   writeLegendFolded,
   writeMaximizedCell,
@@ -67,6 +70,18 @@ describe('chart view state (#1763)', () => {
     expect(readMaximizedCell(s)).toBe('c3');
   });
 
+  // Every layout's windows are `m1`…`m6`
+  test('each Markets layout keeps its own; the default one the old keys (#2488)', () => {
+    const s = memory();
+    const other = marketsScope('aaaaaaaa');
+    writeMaximizedCell('m2', s, marketsScope(null));
+    writeMaximizedPane(cellViewKey(marketsScope(null), 'm1'), 'price', s);
+    expect(readMaximizedCell(s, other)).toBeNull();
+    expect(readMaximizedPane(cellViewKey(other, 'm1'), s)).toBeNull();
+    expect(readMaximizedCell(s, 'markets')).toBe('m2');
+    expect(readMaximizedPane('markets:m1', s)).toBe('price');
+  });
+
   test('cell maximize and chart expand round-trip', () => {
     const s = memory();
     writeMaximizedCell('c3', s);
@@ -79,6 +94,17 @@ describe('chart view state (#1763)', () => {
     writeChartExpanded(false, s);
     expect(readChartExpanded(s)).toBe(false);
     expect(s.data.size).toBe(0);
+  });
+
+  test("the orders / positions window's height: kept in whole pixels, junk ignored", () => {
+    const s = memory();
+    expect(readActivityHeight(s)).toBeNull();
+    writeActivityHeight(312.4, s);
+    expect(readActivityHeight(s)).toBe(312);
+    for (const junk of ['tall', '-5', '0', '']) {
+      s.setItem('hoko-chart-activity-height:v1', junk);
+      expect(readActivityHeight(s)).toBeNull();
+    }
   });
 
   test('malformed stored values read as "never set"', () => {
@@ -107,10 +133,10 @@ describe('chart view state (#1763)', () => {
 
   test('the per-cell map is capped, oldest first', () => {
     const s = memory();
-    for (let i = 0; i < 60; i++) writeLegendFolded(`perp:c${i}`, true, s);
+    for (let i = 0; i < 210; i++) writeLegendFolded(`perp:c${i}`, true, s);
     expect(readLegendFolded('perp:c0', s)).toBeNull();
     expect(readLegendFolded('perp:c9', s)).toBeNull();
     expect(readLegendFolded('perp:c10', s)).toBe(true);
-    expect(readLegendFolded('perp:c59', s)).toBe(true);
+    expect(readLegendFolded('perp:c209', s)).toBe(true);
   });
 });

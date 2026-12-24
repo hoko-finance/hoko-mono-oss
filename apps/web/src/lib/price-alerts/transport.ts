@@ -89,6 +89,12 @@ export const httpPriceAlertsTransport: PriceAlertsTransport = {
     );
     return r.removed;
   },
+  async clearEnded(ids) {
+    const r = await ok<{ removed: string[] }>(
+      await alerts().ended.clear.$post({ json: { ids: [...ids] } }),
+    );
+    return r.removed;
+  },
   async clearFirings() {
     await ok(await alerts().firings.clear.$post());
   },

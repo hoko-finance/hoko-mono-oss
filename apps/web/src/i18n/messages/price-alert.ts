@@ -336,11 +336,35 @@ export const priceAlert = {
     en: "{n} price alerts from this browser weren't imported (the 500-alert limit)",
   },
   'price-alert-tab-alerts': { zh: '提醒 {n}', en: 'Alerts {n}' },
+  'price-alert-tab-ended': { zh: '已结束 {n}', en: 'Ended {n}' },
   'price-alert-tab-log': { zh: '触发记录', en: 'Firing log' },
   'price-alert-empty-title': {
     zh: '还没有价格提醒',
     en: 'No price alerts yet',
   },
+  // Only ended alerts left: "no alerts yet" would be wrong
+  'price-alert-empty-running': {
+    zh: '没有生效中或已暂停的提醒',
+    en: 'No active or paused alerts',
+  },
+  'price-alert-empty-how-chart': {
+    zh: '在图上右键选「添加提醒」。',
+    en: 'Right-click the chart and choose “Add alert”.',
+  },
+  'price-alert-ended-empty': {
+    zh: '没有已结束的提醒',
+    en: 'No ended alerts',
+  },
+  'price-alert-ended-note': {
+    zh: '已触发或已过期，重新启用后回到「提醒」',
+    en: 'Triggered or expired; re-enable one to move it back to Alerts',
+  },
+  'price-alert-ended-clear': { zh: '清空已结束', en: 'Clear ended' },
+  'price-alert-ended-cleared': {
+    zh: '已删除 {n} 条已结束的提醒',
+    en: 'Deleted {n} ended alert(s)',
+  },
+  'price-alert-expired-at': { zh: '过期 {time}', en: 'Expired {time}' },
   'price-alert-empty-how': {
     zh: '在图上右键选「添加提醒」，或选中一条画线后点浮条上的铃铛。',
     en: 'Right-click the chart and choose “Add alert”, or select a drawing and click the bell on its toolbar.',

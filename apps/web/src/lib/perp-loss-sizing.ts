@@ -20,6 +20,7 @@
  */
 
 import {
+  estimatePerpRisk,
   PERP_NEW_RULE_DEFAULTS,
   PERP_RULES_DEFAULT_TRIGGER_SOURCE,
   type PerpAdhocTemplateCreate,
@@ -31,6 +32,79 @@ import { triggerFromPct } from './position-tpsl-rules';
 import { fmtPrice } from './price-format';
 
 /**
+ * Why the ATR stop has no distance right now: the candles are still loading
+ * (or too old to trust), couldn't be read, or are fewer than the length
+ */
+export type AtrUnready = 'loading' | 'failed' | 'short';
+
+/**
+ * A stop set by ATR (#2514): multiple × ATR(length) on the interval's closed
+ * candles. `changePct` is that distance as a price move in % (of the last
+ * closed price) — the form the one-off strategy carries, so nothing below
+ * the web had to learn about ATR. It holds still for a whole bar.
+ */
+export interface AtrStop {
+  mult: number;
+  length: number;
+  interval: string;
+  /** undefined = not available, `unready` says why: no order goes out */
+  changePct: number | undefined;
+  unready?: AtrUnready;
+}
+
+/**
+ * The trade settings' stop distance, whichever way it's set: a number is the
+ * stop percent (ROE −X%, a price move of X% ÷ leverage), an object the ATR
+ * stop, which the leverage doesn't move. Every "stop percent" below takes
+ * either, so the panel, the popover and the chart can't disagree
+ */
+export type StopPct = number | AtrStop;
+
+/** The stop as a price move in % (unrounded); undefined when unknown */
+function stopMovePct(stop: StopPct, leverage: number): number | undefined {
+  if (typeof stop !== 'number')
+    return stop.changePct !== undefined && stop.changePct > 0
+      ? stop.changePct
+      : undefined;
+  return stop > 0 && leverage > 0 ? stop / leverage : undefined;
+}
+
+/** "1.5×ATR(14, 1h)" */
+export function atrStopText(
+  stop: Pick<AtrStop, 'mult' | 'length' | 'interval'>,
+): string {
+  return `${stop.mult}×ATR(${stop.length}, ${stop.interval.toLowerCase()})`;
+}
+
+/** The setting as the notes and tips name it: "止损百分比 50%" / "止损 1.5×ATR(14, 1h)" */
+export function stopPctText(stop: StopPct): string {
+  return typeof stop === 'number'
+    ? t('perp-loss-stop-margin-v0', { v0: `${stop}%` })
+    : t('perp-loss-stop-atr-v0', { v0: atrStopText(stop) });
+}
+
+/**
+ * The setting's part of an order's idempotency signature. The ATR's current
+ * distance is left out on purpose: it moves by itself when a bar closes, and
+ * a timeout retry under a new key would be a second real order (the same
+ * rule as signing what was typed, not what it converts to)
+ */
+export function stopPctKey(stop: StopPct): string {
+  return typeof stop === 'number' ? String(stop) : atrStopText(stop);
+}
+
+/** Why an ATR stop can't be worked out (undefined = it can) */
+export function atrUnreadyText(stop: StopPct): string | undefined {
+  if (typeof stop === 'number' || stop.changePct !== undefined)
+    return undefined;
+  if (stop.unready === 'short')
+    return t('perp-loss-atr-short-v0', { v0: atrStopText(stop) });
+  return stop.unready === 'failed'
+    ? t('perp-loss-atr-failed')
+    : t('perp-loss-atr-loading');
+}
+
+/**
  * The SL at ROE −`costPct`% from `anchor` (unsnapped). The one conversion
  * for "stop percent → stop price", shared by the draft line (#1819) and the
  * loss unit; it is the editor's ROE ↔ price conversion (triggerFromPct):
@@ -40,9 +114,15 @@ export function costPctStopPrice(args: {
   side: 'buy' | 'sell';
   anchor: number;
   leverage: number;
-  costPct: number;
+  costPct: StopPct;
 }): number | undefined {
   const { anchor, leverage, costPct } = args;
+  if (typeof costPct !== 'number') {
+    const move = stopMovePct(costPct, leverage);
+    if (!(anchor > 0) || move === undefined) return undefined;
+    const atrPx = anchor * (1 - ((args.side === 'buy' ? 1 : -1) * move) / 100);
+    return atrPx > 0 ? atrPx : undefined;
+  }
   if (!(anchor > 0) || !(leverage > 0) || !(costPct > 0)) return undefined;
   // Unrounded (dp 12): any tick rounding is the caller's
   const px = Number(
@@ -63,7 +143,7 @@ export function costPctStopPrice(args: {
 export function lossStopDistance(
   price: number,
   leverage: number,
-  stopPct: number,
+  stopPct: StopPct,
 ): number {
   const sl = costPctStopPrice({
     side: 'buy',
@@ -104,7 +184,7 @@ export function lossPerUnit(
 function unitLossPerUnit(
   price: number,
   leverage: number,
-  stopPct: number,
+  stopPct: StopPct,
   feeRate: number | undefined,
 ): number {
   const d = lossStopDistance(price, leverage, stopPct);
@@ -119,7 +199,7 @@ export function perpQuantityForLoss(args: {
   loss: number;
   price: number;
   leverage: number;
-  stopPct: number;
+  stopPct: StopPct;
   /** Counted only when given (the fee-inclusive switch, #2226) */
   feeRate?: number | undefined;
 }): number {
@@ -138,7 +218,7 @@ export function perpLossForQuantity(args: {
   quantity: number;
   price: number;
   leverage: number;
-  stopPct: number;
+  stopPct: StopPct;
   feeRate?: number | undefined;
 }): number {
   if (!(args.quantity > 0)) return 0;
@@ -164,15 +244,17 @@ const STOP_CHANGE_DP = 6;
  * `POST /templates/adhoc` refuses ROE / PnL bases (`sizing_required`: the
  * one-off strategy has no order parameters to convert them with), and this
  * change is web-only. At the order's own leverage the two are the same
- * stop, measured from the same anchor.
+ * stop, measured from the same anchor. An ATR stop (#2514) is a change %
+ * to begin with.
  */
 export function lossStopChangePct(
-  stopPct: number,
+  stopPct: StopPct,
   leverage: number,
 ): string | undefined {
-  if (!(stopPct > 0) || !(leverage > 0)) return undefined;
+  const move = stopMovePct(stopPct, leverage);
+  if (move === undefined) return undefined;
   const f = 10 ** STOP_CHANGE_DP;
-  const v = Math.floor((stopPct / leverage) * f + 1e-9) / f;
+  const v = Math.floor(move * f + 1e-9) / f;
   if (!(v > 0)) return undefined;
   return v.toFixed(STOP_CHANGE_DP).replace(/0+$/, '').replace(/\.$/, '');
 }
@@ -186,7 +268,7 @@ export function lossStopChangePct(
  * a hair nearer the entry, never past the ratio
  */
 export function lossTpChangePct(
-  stopPct: number,
+  stopPct: StopPct,
   leverage: number,
   rewardRisk: number,
 ): string | undefined {
@@ -215,7 +297,7 @@ export function lossTpChangePct(
  * can't attach them (Bitget, see the chart pick confirm).
  */
 export function lossStopTemplate(
-  stopPct: number,
+  stopPct: StopPct,
   leverage: number,
   rewardRisk: number,
 ): PerpAdhocTemplateCreate | undefined {
@@ -253,6 +335,10 @@ export function lossStopTemplate(
  * Why one side's loss-unit order can't carry its legs (#1976) — the single
  * verdict for the order panel, the market popover and the chart's orders:
  * - `no-leverage`: the change % can't be worked out (leverage not read);
+ * - `atr-unready`: an ATR stop whose candles aren't read / are too few;
+ * - `sl-beyond-zero`: an ATR stop of 100% or more, below a long's zero;
+ * - `beyond-liquidation`: an ATR stop the position would be liquidated
+ *   before (`atrStopBeyondLiq`), isolated margin only;
  * - `tp-beyond-zero`: a short whose take profit needs the price to fall 100%
  *   or more (stop percent ÷ leverage × reward:risk ≥ 100: 50% at 1x with R:R
  *   2, 80% at 2x with 2.5, 50% at 5x with 10). Its TP price is ≤ 0; the
@@ -265,36 +351,138 @@ export function lossStopTemplate(
  * judged here: it needs a fall within a tick of 100%, and the server still
  * fails closed on it.
  */
-export type LossLegsBlock = 'no-leverage' | 'tp-beyond-zero';
+export type LossLegsBlock =
+  | 'atr-unready'
+  | 'no-leverage'
+  | 'sl-beyond-zero'
+  | 'tp-beyond-zero'
+  | 'beyond-liquidation';
 
-export function lossLegsBlock(args: {
+interface LossLegsArgs {
   side: 'buy' | 'sell';
-  stopPct: number;
+  stopPct: StopPct;
   leverage: number;
   rewardRisk: number;
-}): LossLegsBlock | undefined {
+  /**
+   * Only an ATR stop is checked against it. Absent counts as isolated: a
+   * caller that forgets it blocks a stop past liquidation rather than
+   * letting it out
+   */
+  marginMode?: 'cross' | 'isolated';
+}
+
+/**
+ * An ATR stop at or past the estimated liquidation price (#2514). The stop
+ * percent is capped at 80% of the margin to stay inside it; an ATR distance
+ * has no such cap — 1.5 × ATR(4h) is ~70% of the margin at 20x already. The
+ * same estimate as the draft line's guard (draft-risk.ts); it depends on
+ * neither the price nor the size, hence the 100. The stop percent isn't
+ * judged here: its orders behave as they did before
+ */
+export function atrStopBeyondLiq(args: {
+  side: 'buy' | 'sell';
+  stopPct: StopPct;
+  leverage: number;
+}): boolean {
+  if (typeof args.stopPct === 'number') return false;
+  const move = stopMovePct(args.stopPct, args.leverage);
+  const r = estimatePerpRisk({
+    price: 100,
+    quantity: 1,
+    leverage: args.leverage,
+    side: args.side,
+  });
+  return (
+    move !== undefined &&
+    r !== null &&
+    move >= Math.abs(100 - r.liquidationPrice) - 1e-9
+  );
+}
+
+/**
+ * Under cross margin a stop past the estimate isn't blocked (the real price
+ * moves with the account's equity) but the confirm dialogs and hints say so.
+ * undefined = nothing to say
+ */
+export function atrLiqWarning(
+  args: LossLegsArgs & { price: number; tick: string | undefined },
+): string | undefined {
+  if (args.marginMode !== 'cross' || !atrStopBeyondLiq(args)) return undefined;
+  const r = estimatePerpRisk({
+    price: args.price,
+    quantity: 1,
+    leverage: args.leverage,
+    side: args.side,
+  });
+  return r
+    ? t('perp-chart-draft-risk-beyond-liq-cross-v0', {
+        v0: fmtPrice(r.liquidationPrice, args.tick),
+      })
+    : undefined;
+}
+
+export function lossLegsBlock(args: LossLegsArgs): LossLegsBlock | undefined {
+  const atr = typeof args.stopPct !== 'number';
+  if (atrUnreadyText(args.stopPct) !== undefined) return 'atr-unready';
+  // An ATR stop has a price without the leverage, but not the check against
+  // the liquidation price below
+  if (!(args.leverage > 0)) return 'no-leverage';
   const tp = lossTpChangePct(args.stopPct, args.leverage, args.rewardRisk);
   if (tp === undefined) return 'no-leverage';
+  if (
+    atr &&
+    args.side === 'buy' &&
+    Number(lossStopChangePct(args.stopPct, args.leverage)) >= 100
+  )
+    return 'sl-beyond-zero';
   if (args.side === 'sell' && Number(tp) >= 100) return 'tp-beyond-zero';
+  if (args.marginMode !== 'cross' && atrStopBeyondLiq(args))
+    return 'beyond-liquidation';
   return undefined;
 }
 
 /** `lossLegsBlock` as the reason shown to the user (undefined = no block) */
-export function lossLegsBlockText(args: {
-  side: 'buy' | 'sell';
-  stopPct: number;
-  leverage: number;
-  rewardRisk: number;
-}): string | undefined {
+export function lossLegsBlockText(args: LossLegsArgs): string | undefined {
+  const { stopPct } = args;
+  const tp = () =>
+    lossTpChangePct(stopPct, args.leverage, args.rewardRisk) ?? '';
   const block = lossLegsBlock(args);
-  if (block === undefined) return undefined;
-  if (block === 'no-leverage') return t('perp-loss-no-leverage');
-  return t('perp-loss-short-tp-beyond-zero-v0-v1-v2-v3', {
-    v0: lossTpChangePct(args.stopPct, args.leverage, args.rewardRisk) ?? '',
-    v1: `${args.stopPct}%`,
-    v2: `${args.leverage}x`,
-    v3: args.rewardRisk,
-  });
+  switch (block) {
+    case undefined:
+      return undefined;
+    case 'atr-unready':
+      return atrUnreadyText(stopPct);
+    case 'no-leverage':
+      return t('perp-loss-no-leverage');
+    case 'sl-beyond-zero':
+      return t('perp-loss-atr-long-sl-beyond-zero-v0', {
+        v0: stopPctText(stopPct),
+      });
+    case 'beyond-liquidation':
+      return t('perp-loss-atr-beyond-liq-v0-v1-v2', {
+        v0: stopPctText(stopPct),
+        v1: `${lossStopChangePctShort(stopPct, args.leverage)}%`,
+        v2: `${args.leverage}x`,
+      });
+    case 'tp-beyond-zero':
+      return typeof stopPct === 'number'
+        ? t('perp-loss-short-tp-beyond-zero-v0-v1-v2-v3', {
+            v0: tp(),
+            v1: `${stopPct}%`,
+            v2: `${args.leverage}x`,
+            v3: args.rewardRisk,
+          })
+        : t('perp-loss-atr-short-tp-beyond-zero-v0-v1-v2', {
+            v0: Number(tp()).toFixed(2),
+            v1: stopPctText(stopPct),
+            v2: args.rewardRisk,
+          });
+  }
+}
+
+/** The stop's price move to two decimals, for the block reasons */
+function lossStopChangePctShort(stop: StopPct, leverage: number): string {
+  return Number(lossStopChangePct(stop, leverage) ?? 0).toFixed(2);
 }
 
 /**
@@ -318,7 +506,7 @@ export function lossSideOutline(args: {
   side: 'buy' | 'sell';
   price: number;
   leverage: number;
-  stopPct: number;
+  stopPct: StopPct;
   /** The trade settings' reward:risk; absent / ≤ 0 = no TP worked out */
   rewardRisk?: number;
 }): LossSideOutline {
@@ -409,11 +597,13 @@ export function orderStopPlan(args: {
   side: 'buy' | 'sell';
   /** The strategy the other units would carry (undefined = none) */
   templateId: string | undefined;
-  stopPct: number;
+  stopPct: StopPct;
   /** The trade settings' reward:risk (the TP, #1974) */
   rewardRisk: number;
   /** This side's leverage */
   leverage: number;
+  /** See LossLegsArgs */
+  marginMode?: 'cross' | 'isolated';
 }): OrderStopPlan {
   if (args.unit !== 'loss')
     return { kind: 'strategy', templateId: args.templateId };
@@ -467,8 +657,10 @@ interface LossPickOrder {
   /** The mark price (a limit's anchor reference); ≤ 0 = unknown */
   markPrice?: number;
   leverage: number;
-  stopPct: number;
+  stopPct: StopPct;
   rewardRisk: number;
+  /** See LossLegsArgs */
+  marginMode?: 'cross' | 'isolated';
 }
 
 /**

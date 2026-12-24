@@ -48,10 +48,14 @@ function Harness({
   watchlist,
   query = '',
   initialEditing = null,
+  touch = false,
+  onSelect = () => {},
 }: {
   watchlist: Watchlist;
   query?: string;
   initialEditing?: WatchEditing;
+  touch?: boolean;
+  onSelect?: (symbol: string) => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const focusName = useRef<(() => void) | null>(null);
@@ -65,13 +69,13 @@ function Harness({
           rows={LISTED}
           query={query}
           current='BTC-USDT-PERP'
-          touch={false}
+          touch={touch}
           listRef={listRef}
           editing={editing}
           setEditing={setEditing}
           focusName={focusName}
           onMenuClosed={noop}
-          onSelect={noop}
+          onSelect={onSelect}
           onToggle={noop}
           onDraggingChange={noop}
           onCreate={noop}
@@ -193,6 +197,68 @@ describe('watchlist groups tab (#2276)', () => {
     ) as HTMLElement;
     fireEvent.click(head);
     expect(rowsOf(container, G_MAIN)).toEqual([]);
+  });
+});
+
+describe('the ⋮⋮ handle on touch', () => {
+  const w = arrange(
+    [
+      { symbol: 'BTC-USDT-PERP', groupId: G_MAIN },
+      { symbol: 'ETH-USDT-PERP', groupId: G_MAIN },
+    ],
+    [{ id: G_MAIN, name: '主力' }],
+  );
+  const handle = (within: Element | null) =>
+    within?.querySelector('.touch-none') as HTMLElement;
+  const press = { pointerId: 1, pointerType: 'touch', button: 0 };
+
+  test('a tap selects the row, like anywhere else on it', () => {
+    const onSelect = mock((_: string) => {});
+    const { container } = render(
+      <Harness watchlist={w} touch onSelect={onSelect} />,
+    );
+    const grip = handle(
+      container.querySelector('[data-watch-row="ETH-USDT-PERP"]'),
+    );
+    fireEvent.pointerDown(grip, { ...press, clientX: 8, clientY: 100 });
+    fireEvent.pointerUp(grip, { ...press, clientX: 8, clientY: 102 });
+    fireEvent.click(grip);
+    expect(onSelect.mock.calls).toEqual([['ETH-USDT-PERP']]);
+  });
+
+  test("a tap on a header's folds the group", () => {
+    const { container } = render(<Harness watchlist={w} touch />);
+    const grip = handle(
+      container.querySelector(`[data-watch-block="${G_MAIN}"]`),
+    );
+    expect(grip.closest('[data-watch-row]')).toBeNull();
+    fireEvent.pointerDown(grip, { ...press, clientX: 8, clientY: 10 });
+    fireEvent.pointerUp(grip, { ...press, clientX: 8, clientY: 10 });
+    fireEvent.click(grip);
+    expect(rowsOf(container, G_MAIN)).toEqual([]);
+  });
+
+  // iOS sends a click after a short drag too, and not in the same task
+  test('the late click after a drag selects nothing; the next tap does', async () => {
+    const onSelect = mock((_: string) => {});
+    const { container } = render(
+      <Harness watchlist={w} touch onSelect={onSelect} />,
+    );
+    // Looked up each time: without layout the drop lands in another group,
+    // which remounts the row
+    const grip = () =>
+      handle(container.querySelector('[data-watch-row="ETH-USDT-PERP"]'));
+    fireEvent.pointerDown(grip(), { ...press, clientX: 8, clientY: 100 });
+    fireEvent.pointerMove(grip(), { ...press, clientX: 8, clientY: 107 });
+    fireEvent.pointerUp(grip(), { ...press, clientX: 8, clientY: 107 });
+    await new Promise((done) => setTimeout(done, 20));
+    fireEvent.click(grip());
+    expect(onSelect).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(grip(), { ...press, clientX: 8, clientY: 100 });
+    fireEvent.pointerUp(grip(), { ...press, clientX: 8, clientY: 100 });
+    fireEvent.click(grip());
+    expect(onSelect.mock.calls).toEqual([['ETH-USDT-PERP']]);
   });
 });
 

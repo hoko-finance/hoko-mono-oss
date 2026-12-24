@@ -1,6 +1,10 @@
 import {
   ALERT_SOUND_DEFAULT,
   DRAFT_RISK_ACCOUNT_BALANCE_DEFAULT,
+  DRAFT_RISK_ATR_INTERVAL_DEFAULT,
+  DRAFT_RISK_ATR_LENGTH_DEFAULT,
+  DRAFT_RISK_ATR_MULT_DECIMALS,
+  DRAFT_RISK_ATR_MULT_DEFAULT,
   DRAFT_RISK_COST_PCT_DEFAULT,
   DRAFT_RISK_ENABLED_DEFAULT,
   DRAFT_RISK_INCLUDE_FEES_DEFAULT,
@@ -12,15 +16,22 @@ import {
   DRAFT_RISK_REWARD_RISK_DEFAULT,
   DRAFT_RISK_RISK_PCT_DECIMALS,
   DRAFT_RISK_RISK_PCT_DEFAULT,
+  DRAFT_RISK_STOP_BASIS_DEFAULT,
+  type DraftRiskAtrInterval,
   type DraftRiskLossFill,
   type DraftRiskMode,
   type DraftRiskPrefs,
+  type DraftRiskStopBasis,
   draftRiskAccountBalance,
+  draftRiskAtrLength,
+  draftRiskAtrMult,
   draftRiskCostPct,
   draftRiskLossAmount,
   draftRiskRewardRisk,
   draftRiskRiskPct,
   FILL_SOUND_DEFAULT,
+  PENDING_ORDER_TTL_DEFAULT,
+  type PendingOrderTtl,
   SLIPPAGE_PCT_DECIMALS,
   SLIPPAGE_PCT_DEFAULT,
   SLIPPAGE_PCT_MAX,
@@ -68,6 +79,13 @@ export function slippagePctOf(doc: TradePrefsDoc): number {
   return doc.slippagePct ?? SLIPPAGE_PCT_DEFAULT;
 }
 
+/** null = the user cleared it: no expiry */
+export function pendingOrderTtlOf(doc: TradePrefsDoc): PendingOrderTtl | null {
+  return doc.pendingOrderTtl === undefined
+    ? PENDING_ORDER_TTL_DEFAULT
+    : doc.pendingOrderTtl;
+}
+
 export function fillSoundOf(doc: TradePrefsDoc): boolean {
   return doc.fillSound ?? FILL_SOUND_DEFAULT;
 }
@@ -113,6 +131,15 @@ export type ResolvedDraftRisk = {
   rewardRisk: number;
   /** Loss amounts pay the open + close taker fees (#2226) */
   includeFees: boolean;
+  /**
+   * What the stop distance is measured by (#2514). Order paths don't read
+   * this or `costPct` directly: `useStopPct` (lib/atr-stop.ts) gives the one
+   * in effect
+   */
+  stopBasis: DraftRiskStopBasis;
+  atrMult: number;
+  atrLength: number;
+  atrInterval: DraftRiskAtrInterval;
 };
 
 export function draftRiskOf(doc: TradePrefsDoc): ResolvedDraftRisk {
@@ -124,6 +151,10 @@ export function draftRiskOf(doc: TradePrefsDoc): ResolvedDraftRisk {
     costPct: d?.costPct ?? DRAFT_RISK_COST_PCT_DEFAULT,
     rewardRisk: d?.rewardRisk ?? DRAFT_RISK_REWARD_RISK_DEFAULT,
     includeFees: d?.includeFees ?? DRAFT_RISK_INCLUDE_FEES_DEFAULT,
+    stopBasis: d?.stopBasis ?? DRAFT_RISK_STOP_BASIS_DEFAULT,
+    atrMult: d?.atrMult ?? DRAFT_RISK_ATR_MULT_DEFAULT,
+    atrLength: d?.atrLength ?? DRAFT_RISK_ATR_LENGTH_DEFAULT,
+    atrInterval: d?.atrInterval ?? DRAFT_RISK_ATR_INTERVAL_DEFAULT,
   };
 }
 
@@ -159,6 +190,14 @@ export function parseDraftRiskCostPct(text: string): number | undefined {
 
 export function parseDraftRiskRewardRisk(text: string): number | undefined {
   return parseTyped(text, DRAFT_RISK_REWARD_RISK_DECIMALS, draftRiskRewardRisk);
+}
+
+export function parseDraftRiskAtrMult(text: string): number | undefined {
+  return parseTyped(text, DRAFT_RISK_ATR_MULT_DECIMALS, draftRiskAtrMult);
+}
+
+export function parseDraftRiskAtrLength(text: string): number | undefined {
+  return parseTyped(text, 0, draftRiskAtrLength);
 }
 
 // —— How the loss amount is filled (#2075) ——
@@ -319,6 +358,14 @@ export function useSlippagePct(): number {
 /** Read on the spot outside render (Vela menu getters); same definition */
 export function slippagePctNow(): number {
   return slippagePctOf(useTradePrefsStore.getState().doc);
+}
+
+/**
+ * How long a chart-placed limit / stop order may stay unfilled. A stable
+ * reference: the stored object, or the default constant
+ */
+export function usePendingOrderTtl(): PendingOrderTtl | null {
+  return useTradePrefsStore((s) => pendingOrderTtlOf(s.doc));
 }
 
 export function useFillSound(): boolean {

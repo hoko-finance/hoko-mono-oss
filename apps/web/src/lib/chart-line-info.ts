@@ -72,6 +72,12 @@ export interface PositionInfo {
   protection: {
     tp: number;
     sl: number;
+    /**
+     * An **armed** breakeven backstop (#1488) is on the position. A dormant
+     * one doesn't count: it has no line until the first TP fills, so until
+     * then "only liquidation stops a loss" is still true
+     */
+    backstop: boolean;
     breakevenOn: boolean;
     /**
      * The breakeven ladder (#2232): on, and the rung the stop was last moved
@@ -130,6 +136,8 @@ export function positionInfo(
     protection: {
       tp: mine.filter((l) => l.kind === 'tp').length,
       sl: mine.filter((l) => l.kind === 'sl').length,
+      // protectionLevels only draws armed ones (`backstopLevels`)
+      backstop: mine.some((l) => l.kind === 'backstop'),
       breakevenOn,
       ...(breakevenOn && ladder ? { ladder } : {}),
     },

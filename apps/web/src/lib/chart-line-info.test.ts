@@ -57,7 +57,12 @@ describe('positionInfo', () => {
     expect(info.liq?.cross).toBe(true);
     expect(info.notional).toBe(220);
     expect(info.markVsEntry).toBeCloseTo(0.1);
-    expect(info.protection).toEqual({ tp: 2, sl: 1, breakevenOn: true });
+    expect(info.protection).toEqual({
+      tp: 2,
+      sl: 1,
+      backstop: false,
+      breakevenOn: true,
+    });
     expect(info.heldMs).toBe(3 * 3_600_000);
   });
 

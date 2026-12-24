@@ -21,7 +21,7 @@ import { positionCtxOf } from '@/lib/perp-leg-drafts';
 import { trackRefPrice, usePerpTrackPrices } from '@/lib/perp-market';
 import {
   PerpRequestError,
-  perpRejectText,
+  protectionRejectText,
   useNativePlanUnavailable,
   usePerpPriceGrid,
   useSetPerpProtection,
@@ -470,7 +470,7 @@ function usePerpProtectionAdapter({
     submit,
     isStale: (e) =>
       e instanceof PerpRequestError && e.code === 'protection_stale',
-    itemText: (i) => perpRejectText(i.error, exchange),
+    itemText: (i) => protectionRejectText(i.error, exchange),
     editor: () => ({
       ctx,
       base,

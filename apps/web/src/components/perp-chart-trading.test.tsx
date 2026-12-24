@@ -36,6 +36,7 @@ const { EMPTY_CONFIRM_PREFS, updateConfirmPrefs, withConfirm } = await import(
   '@/lib/confirm-prefs'
 );
 const { useChartTrading } = await import('./perp-chart-trading');
+const { t } = await import('@/i18n');
 const { AmendOrderDialog } = await import('./perp-positions-panel');
 const { ORDER_SL_BUTTON, ORDER_TP_BUTTON } = await import(
   '@/lib/vela/order-tpsl'
@@ -813,5 +814,77 @@ describe('attached TP/SL with the confirm switches off: submitted directly', () 
     await dragOut(host, ORDER_SL_BUTTON, 64000);
     expect(dialogOf(host())?.focusSide).toBe('sl');
     expect(sent().length).toBe(0);
+  });
+});
+
+/**
+ * A limit stop that triggered and rests unfilled at the exchange
+ * (`PerpPanelPosition.triggeredTpsl`, 2026-12-19): not a listed order, so it
+ * drew nothing — the chart showed a position with no stop. It's drawn with
+ * the orders now, read-only and named by its leg.
+ */
+describe('an exchange-placed order of a triggered stop', () => {
+  function mount() {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+    let host: ReturnType<typeof useChartTrading> | undefined;
+    function Harness() {
+      host = useChartTrading({
+        exchange: 'okx',
+        simulated: true,
+        base: 'SOXL',
+        tick: '0.01',
+        openOrders: [],
+        positions: [
+          {
+            side: 'short',
+            triggeredTpsl: [
+              {
+                leg: 'stopLoss',
+                orderId: 'ex-9',
+                price: '45.12',
+                quantity: '22.49',
+                filledQuantity: '0',
+              },
+            ],
+          } as never,
+        ],
+      });
+      return null;
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    );
+    return () => host;
+  }
+
+  test('drawn as a read-only line in the stop’s colour, labelled as the triggered stop', () => {
+    const host = mount();
+    const line = host()?.orderLines.find((l) => l.kind === 'order');
+    expect(line?.label).toBe(
+      `${t('tpsl-sl-triggered')} ${t('order-buy-short')} 22.49 SOXL  45.12`,
+    );
+    expect(line?.labelTone).toBe('down');
+    expect(line?.interactive).toBe(false);
+    expect(line?.buttons).toBeUndefined();
+  });
+
+  test('tapping its tag opens nothing to act on (Hoko can’t amend or cancel it)', async () => {
+    const host = mount();
+    const key = host()?.orderLines.find((l) => l.kind === 'order')?.key;
+    act(() => {
+      host()?.orderDrag.tap?.(key as string, undefined);
+    });
+    await flush();
+    expect(
+      findEl(host()?.dialogs, (p) => typeof p.onAmend === 'function'),
+    ).toBeUndefined();
+    expect(host()?.orderDrag.amend?.can(key as string)).toBe(false);
   });
 });

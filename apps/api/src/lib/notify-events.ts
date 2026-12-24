@@ -275,6 +275,52 @@ export async function notifyProtectionLegReaped(params: {
 }
 
 /**
+ * "Order TTL ran out" for a plan order (or the limit child it left resting):
+ * same copy as engine's notifyOrderTtlExpired, which covers rows of `orders` —
+ * a plan order has none.
+ */
+export async function notifyPlanOrderTtlExpired(params: {
+  userId: string;
+  exchangeAccountId: string;
+  exchange: string;
+  simulated: boolean;
+  symbol: string;
+  /** Ledger row id: dedup key and thread */
+  planRequestId: string;
+  ttlMinutes: number;
+  /** Set when the triggered child had filled some of it (base) */
+  partial?: { filled: string; rest: string } | undefined;
+}): Promise<void> {
+  const account = await notificationAccount(
+    db,
+    params.exchangeAccountId,
+    params.exchange,
+    params.simulated,
+  );
+  await safeEmit({
+    userId: params.userId,
+    category: 'expiry',
+    render: (lang) => ({
+      title: nt(lang, 'ttl-order-expired-symbol', {
+        symbol: displaySymbol(params.symbol),
+      }),
+      body: bodyLines(
+        params.partial
+          ? nt(lang, 'ttl-expired-partially-filled', {
+              ttl: params.ttlMinutes,
+              ...params.partial,
+            })
+          : nt(lang, 'ttl-expired-unfilled', { ttl: params.ttlMinutes }),
+        accountLine(account, lang),
+      ),
+    }),
+    url: '/perps',
+    dedupeKey: `ttl:plan:${params.planRequestId}`,
+    ...threadKeyOf(orderThreadKey(params.planRequestId)),
+  });
+}
+
+/**
  * **A child order placed by the exchange on our behalf executed** (claim
  * path; see notifyClaimed in lib/claim-orders.ts).
  *

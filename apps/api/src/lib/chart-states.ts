@@ -3,8 +3,12 @@ import {
   CHART_STATES_MAX,
   type ChartStateEntry,
   type ChartStateKey,
+  MARKETS_LAYOUTS_KEY,
+  MARKETS_STATE_KEY,
+  marketsLayoutsDoc,
+  marketsStateKey,
 } from '@hoko/schemas';
-import { and, count, eq, inArray } from 'drizzle-orm';
+import { and, count, eq, inArray, like, lt, notInArray } from 'drizzle-orm';
 import { db } from './db';
 
 /**
@@ -82,5 +86,44 @@ export async function writeChartState(
       target: [chartStates.userId, chartStates.key],
       set: { value, updatedAt: now },
     });
+  if (key === MARKETS_LAYOUTS_KEY) {
+    // Housekeeping: the list is saved, whatever becomes of this
+    await dropUnlistedLayouts(userId, value, now).catch((e: unknown) =>
+      console.error('[chart-states] dropUnlistedLayouts', e),
+    );
+  }
   return { ok: true, updatedAt: now.getTime() };
+}
+
+/** Longer than a layout can be on its way to the list (see below) */
+const UNLISTED_KEPT_MS = 24 * 60 * 60_000;
+
+/**
+ * Deletes the Markets page's layouts that its list, just saved, doesn't have
+ * (#2488). Nothing can open them, yet each counts towards CHART_STATES_MAX.
+ * They are left by a copy whose list save failed, a deletion whose second
+ * half did, or another device that still had a deleted layout open and saved
+ * it again; the client can't tell for sure, and may be gone.
+ *
+ * Only ones untouched for a day: a new layout is saved before it is listed,
+ * so another device's list, saved in between, doesn't have it either
+ */
+async function dropUnlistedLayouts(
+  userId: string,
+  list: unknown,
+  now: Date,
+): Promise<void> {
+  const parsed = marketsLayoutsDoc.safeParse(list);
+  if (!parsed.success) return;
+  const listed = parsed.data.items.map((l) => marketsStateKey(l.id));
+  await db
+    .delete(chartStates)
+    .where(
+      and(
+        eq(chartStates.userId, userId),
+        like(chartStates.key, `${MARKETS_STATE_KEY}:%`),
+        listed.length > 0 ? notInArray(chartStates.key, listed) : undefined,
+        lt(chartStates.updatedAt, new Date(now.getTime() - UNLISTED_KEPT_MS)),
+      ),
+    );
 }

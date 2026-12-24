@@ -705,7 +705,6 @@ export const exchange = {
     zh: '改名失败，请稍后重试',
     en: 'Rename failed. Please try again later.',
   },
-  'exchange-account-name': { zh: '账户名称', en: 'Account name' },
   'exchange-save': { zh: '保存', en: 'Save' },
   'exchange-key-doesnt-have-account-read-permission': {
     zh: '这组 Key 没有账户读取权限，Hoko 识别不出它属于哪个账户。请在交易所给这把 Key 加上读取权限（Deribit 需勾选 account:read）后重新绑定。',

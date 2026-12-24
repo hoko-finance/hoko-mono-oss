@@ -28,10 +28,21 @@ import { type Keyed, liveKey, useMarketStore } from '@/stores/market';
  *   Upstream   {op:'auth',token} / {op:'subscribe'|'unsubscribe',channel}
  *   Downstream {op:'auth',ok} / {op:'subscribe'|'unsubscribe',channel,ok}
  *              {op:'push',channel,data} / {op:'error',error}
+ *              {op:'connections',count,max}: the account's connections now;
+ *              the first one comes before the auth ok
  */
 
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_MAX_MS = 30_000;
+/** The server's refusal when the account has too many connections */
+const OVER_CAP = 'connection limit reached';
+/**
+ * Refused for that, the next try waits 15–30s: the socket did open, which
+ * resets the backoff, so a refused window came back about every second —
+ * and handshakes are limited per IP (60 a minute, wsHandshakeRateLimit), so
+ * two or three such windows locked the accepted ones out of reconnecting
+ */
+const OVER_CAP_RETRY_MS = 15_000;
 /**
  * Disconnect the WS once a tab has been hidden this long; reconnect on return
  * to the foreground.
@@ -63,6 +74,8 @@ type PushFrame = {
   ok?: boolean;
   data?: unknown;
   error?: string;
+  count?: number;
+  max?: number;
 };
 
 /**
@@ -96,6 +109,8 @@ export class MarketWsClient {
    */
   private tokenRejects = 0;
   private attempts = 0;
+  /** The last connection was refused, too many windows are connected */
+  private overCap = false;
   private reconnectTimer?: ReturnType<typeof setTimeout>;
   /** useMarketWs mount count (React StrictMode calls effects twice) */
   private starts = 0;
@@ -440,7 +455,24 @@ export class MarketWsClient {
       } else if (frame.op === 'auth' && frame.ok) {
         this.ready = true;
         this.tokenRejects = 0;
+        this.overCap = false;
+        // Let in: an older api doesn't send the count that says so below
+        if (useMarketStore.getState().wsQuota?.full) {
+          useMarketStore.getState().setWsQuota(undefined);
+        }
         this.flushSubscriptions();
+      } else if (
+        frame.op === 'connections' &&
+        typeof frame.count === 'number' &&
+        typeof frame.max === 'number'
+      ) {
+        this.overCap = false;
+        useMarketStore
+          .getState()
+          .setWsQuota({ full: false, count: frame.count, max: frame.max });
+      } else if (frame.op === 'error' && frame.error === OVER_CAP) {
+        this.overCap = true;
+        useMarketStore.getState().setWsQuota({ full: true, max: frame.max });
       } else if (frame.op === 'error' && frame.error === 'invalid token') {
         // Token rejected by the server (expired / Privy app changed): same
         // funnel as REST's 401; otherwise it shows up as "market data frozen +
@@ -462,6 +494,8 @@ export class MarketWsClient {
       this.ws = undefined;
       this.ready = false;
       useMarketStore.getState().setWsStatus('disconnected');
+      // How many are left is no longer known; that there were too many is
+      if (!this.overCap) useMarketStore.getState().setWsQuota(undefined);
       if (this.starts > 0 && !this.suspended) this.scheduleReconnect();
     };
   }
@@ -471,6 +505,13 @@ export class MarketWsClient {
    * reconnects), capped at 30s
    */
   private scheduleReconnect(): void {
+    if (this.overCap) {
+      this.reconnectTimer = setTimeout(
+        () => this.connect(),
+        OVER_CAP_RETRY_MS * (1 + Math.random()),
+      );
+      return;
+    }
     const cap = Math.min(
       BACKOFF_MAX_MS,
       BACKOFF_BASE_MS * 2 ** Math.min(this.attempts, 10),

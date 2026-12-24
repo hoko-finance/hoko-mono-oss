@@ -101,6 +101,7 @@ import {
 } from './scheduler-metrics';
 import { segmentClock } from './segment-clock';
 import { patchedSince } from './snapshot-watermark';
+import { hideSpentPlans } from './spent-plan-overlay';
 import { syncErrorCodes } from './sync-error';
 import { queueAfter } from './sync-queue';
 import {
@@ -111,7 +112,11 @@ import {
   triggeredSyncSkipCounts,
 } from './sync-trigger-gate';
 import { repairTerminalOrdersFromFills } from './terminal-order-fill-repair';
-import { recordTpslLegSightings } from './tpsl-leg-sightings';
+import {
+  algoTriggerLegs,
+  recordTpslLegSightings,
+  withAlgoTriggerLegs,
+} from './tpsl-leg-sightings';
 import {
   type OpenPositionNotes,
   openPositionNotesSafe,
@@ -943,6 +948,17 @@ async function doSync(
       ? matchPositionTpsl(positions, positionTpsl.list)
       : undefined;
     /**
+     * OKX child orders don't say TP or SL: name them from the leg that was
+     * resting under the same algo id (`algoTriggerLegs`), so a limit stop
+     * that triggered and rests unfilled shows as "止损已触发" on the position
+     * and the chart like Bitget's already do. Only this section reads the
+     * annotated copy; reconciliation and claiming keep the raw reading
+     */
+    const triggerOpen = withAlgoTriggerLegs(
+      exchangeOpen,
+      await algoTriggerLegs(account.id, exchangeOpen),
+    );
+    /**
      * Store the position snapshot **first, then reconcile orders**.
      * reconcileOrders below marks just-filled limit orders as filled, and that
      * row disappears from the panel immediately; positions, however, used to
@@ -961,12 +977,42 @@ async function doSync(
     await commitPositionSnapshot(account, positions, snapshotReadAt, {
       tpsl: tpslByPosition,
       triggered: triggeredTpslByPosition(
-        exchangeOpen,
-        await localExchangeOrderIds(account.id, exchangeOpen),
+        triggerOpen,
+        await localExchangeOrderIds(account.id, triggerOpen),
       ),
     });
 
     clock.lap('snapshot');
+    /**
+     * "Plan orders that just vanished from the in-flight list this round" =
+     * last round's snapshot mirror − this round's full in-flight set. Must be
+     * read **before** `perp_plan_orders` is rebuilt below — that step deletes
+     * then inserts, after which last round's mirror is gone for good. Read
+     * here, before order reconciliation (which doesn't touch that table), so
+     * the plan list can drop them now rather than at the rebuild a few
+     * seconds on (spent-plan-overlay.ts): a triggered plan otherwise stayed
+     * on the chart beside the position it had become
+     */
+    const spentPlanOrderIds = planOrders.ok
+      ? await spentPlanOrderIdsFor(
+          account.id,
+          new Set(
+            planOrders.list
+              .map((o) => o.conditionalOrderId)
+              .filter((v): v is string => Boolean(v)),
+          ),
+        )
+      : undefined;
+    // Same guard as the rebuild below: a plan seeded / amended after this
+    // reading isn't in it and would look spent (its watermark is newer)
+    if (
+      spentPlanOrderIds &&
+      spentPlanOrderIds.size > 0 &&
+      !patchedSince('plan', account.id, snapshotReadAt)
+    ) {
+      hideSpentPlans(account.id, spentPlanOrderIds);
+      void publishOrdersChanged(account, 'plan_orders_spent');
+    }
     await reconcileOrders(account, client, exchangeOpen, snapshotReadAt);
     clock.lap('reconcile');
     /**
@@ -981,22 +1027,6 @@ async function doSync(
      * next round; letting it drag down the sync would leave order and position
      * snapshots stale together (same basis as syncFills / OCO reaping).
      */
-    /**
-     * "Plan orders that just vanished from the in-flight list this round" =
-     * last round's snapshot mirror − this round's full in-flight set. Must be
-     * read **before** `perp_plan_orders` is rebuilt below — that step deletes
-     * then inserts, after which last round's mirror is gone for good.
-     */
-    const spentPlanOrderIds = planOrders.ok
-      ? await spentPlanOrderIdsFor(
-          account.id,
-          new Set(
-            planOrders.list
-              .map((o) => o.conditionalOrderId)
-              .filter((v): v is string => Boolean(v)),
-          ),
-        )
-      : undefined;
 
     const claimOpts: ClaimOpts = {
       /**
@@ -1069,8 +1099,8 @@ async function doSync(
       {
         tpsl: tpslByPosition,
         triggered: triggeredTpslByPosition(
-          exchangeOpen,
-          await localExchangeOrderIds(account.id, exchangeOpen),
+          triggerOpen,
+          await localExchangeOrderIds(account.id, triggerOpen),
         ),
       },
     );
@@ -1616,6 +1646,36 @@ export async function runPositionsFastLane(
 }
 
 /**
+ * `acct:{did}:orders`: a bare "refetch the order lists" signal to the user's
+ * open pages (ws/hub.ts forwards it as `acct:me:orders`). Publish only after
+ * what it announces is readable. Never throws: a missed push only means the
+ * pages wait for their 10s poll
+ */
+async function publishOrdersChanged(
+  account: Pick<AccountRow, 'id' | 'userId' | 'exchange'>,
+  reason: 'position_quantity_changed' | 'plan_orders_spent',
+  syncedAt?: number,
+): Promise<void> {
+  try {
+    const did = await privyDidOf(account.userId);
+    if (!did) return;
+    await redis.publish(
+      `acct:${did}:orders`,
+      JSON.stringify({
+        accountId: account.id,
+        exchange: account.exchange,
+        reason,
+        ...(syncedAt !== undefined ? { syncedAt } : {}),
+      }),
+    );
+  } catch (e) {
+    console.warn(
+      `[perp-sync] orders push failed account=${account.id}: ${errMsg(e)}`,
+    );
+  }
+}
+
+/**
  * Follow-up after the fast lane finds the position size changed (#498, the
  * reverse of #496).
  *
@@ -1649,18 +1709,12 @@ async function followUpQuantityChange(
       accountId: account.id,
     });
     if (outcome.error) return;
-    const did = await privyDidOf(account.userId);
-    if (!did) return;
     // Order must not be reversed: store first, then push, so the frontend's
     // refetch reads the rows just written
-    await redis.publish(
-      `acct:${did}:orders`,
-      JSON.stringify({
-        accountId: account.id,
-        exchange,
-        reason: 'position_quantity_changed',
-        syncedAt: outcome.syncedAt,
-      }),
+    await publishOrdersChanged(
+      account,
+      'position_quantity_changed',
+      outcome.syncedAt,
     );
   } catch (e) {
     console.warn(
@@ -2698,9 +2752,11 @@ export function matchPositionTpsl(
  * in schemas' triggeredTpslOrder).
  *
  * The criteria all come from exchange labels, with no price matching:
- * - `kind === 'trigger'` and the exchange can name the leg (`triggerLeg`) —
- *   plain limit close orders the user placed by hand in the app are
- *   `delegateType=normal` and naturally drop out here;
+ * - `kind === 'trigger'` and the leg is named (`triggerLeg`) — by the
+ *   exchange itself (Bitget `delegateType`), or for OKX by the leg resting
+ *   under the child's `algoId` (`withAlgoTriggerLegs`, done by the caller).
+ *   Plain limit close orders the user placed by hand in the app are
+ *   `delegateType=normal` / have no algoId and naturally drop out here;
  * - Reduce-only: a protection leg's execution order is always a close order;
  * - No local row for this order: ones already claimed as child orders
  *   (claimed after a partial fill) are already visible in open orders, so

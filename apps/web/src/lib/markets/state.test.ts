@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { createLayoutHub } from './layout-hub';
 import { type MarketsStateRemote, openMarketsState } from './state';
 
 /** In-memory localStorage */
@@ -57,6 +58,193 @@ describe('markets workspace following the account', () => {
     expect(s.initial).toBe('{"layout":"server"}');
     expect(store.m.get(LOCAL_KEY)).toBe('{"layout":"server"}');
     s.dispose();
+  });
+
+  // The flag is one byte and still fits: with the older document kept, the
+  // next open took it for the unsent edit and pushed it over the server's
+  test('a document too large for the browser leaves no older one behind', async () => {
+    const store = memStore();
+    const { remote, puts } = fakeRemote({ layout: 'server' });
+    const timers = manualTimers();
+    const open = () =>
+      openMarketsState({
+        scope: 'did:a',
+        remote,
+        store: {
+          ...store,
+          setItem: (k, v) => {
+            if (v.includes('big')) throw new Error('QuotaExceededError');
+            store.setItem(k, v);
+          },
+        },
+        schedule: timers.schedule,
+      });
+    const s = await open();
+    s.storage.set('k', '{"layout":"big"}');
+    expect(store.m.has(LOCAL_KEY)).toBe(false);
+    timers.fire();
+    await flushMicrotasks();
+    expect(puts).toEqual([{ layout: 'big' }]);
+    // As if that save had failed: the flag stayed, the document didn't
+    store.m.set(PENDING_KEY, '1');
+    const again = await open();
+    expect(again.initial).toBe('{"layout":"server"}');
+    timers.fire();
+    await flushMicrotasks();
+    expect(puts).toHaveLength(1);
+    again.dispose();
+  });
+
+  /** An account whose server can be cut off, opened by the page's chart */
+  function flaky(saved: unknown, cached?: string) {
+    const store = memStore();
+    if (cached !== undefined) store.m.set(LOCAL_KEY, cached);
+    const timers = manualTimers();
+    const account = { saved, up: false, puts: [] as unknown[] };
+    const remote: MarketsStateRemote = {
+      get: async () => {
+        if (!account.up) throw new Error('timeout');
+        return account.saved;
+      },
+      put: async (v) => {
+        if (!account.up) throw new Error('timeout');
+        account.puts.push(v);
+        account.saved = v;
+        return { ok: true, status: 200 };
+      },
+    };
+    const page = { touched: false, seen: [] as string[] };
+    const open = () =>
+      openMarketsState({
+        scope: 'did:a',
+        remote,
+        store,
+        schedule: timers.schedule,
+        exclusive: {
+          touched: () => page.touched,
+          onStatus: (status) => page.seen.push(status),
+          hub: createLayoutHub({
+            scope: 'did:a',
+            locks: undefined,
+            openChannel: () => null,
+            schedule: timers.schedule,
+          }),
+        },
+      });
+    const tick = async () => {
+      timers.fire();
+      for (let i = 0; i < 4; i++) await flushMicrotasks();
+    };
+    return { store, account, page, open, tick };
+  }
+
+  describe('the account’s layout couldn’t be read (a slow or dead network)', () => {
+    // Vela writes its document by itself after opening; saved, the blank one
+    // replaced the account's layout
+    test('nothing cached: blank, says it isn’t saving, and opens the layout once read', async () => {
+      const { store, account, page, open, tick } = flaky({ layout: 'mine' });
+      const s = await open();
+      expect(s.initial).toBeNull();
+      expect(s.status()).toBe('unread');
+      s.storage.set('k', '{"layout":"blank"}');
+      await tick();
+      expect(store.m.size).toBe(0);
+      account.up = true;
+      await tick();
+      expect(account.puts).toEqual([]);
+      expect(page.seen).toEqual(['reload']);
+      s.dispose();
+      expect((await open()).initial).toBe('{"layout":"mine"}');
+    });
+
+    // They used to vanish with the reload, without a word
+    test('nothing cached, edited meanwhile: the user picks, nothing is dropped', async () => {
+      const { account, page, open, tick } = flaky({ layout: 'mine' });
+      const s = await open();
+      page.touched = true;
+      s.storage.set('k', '{"layout":"edited"}');
+      expect(s.edited()).toBe(true);
+      account.up = true;
+      await tick();
+      expect(page.seen).toEqual(['newer']);
+      expect(s.current()).toBe('{"layout":"edited"}');
+      expect(account.puts).toEqual([]);
+      expect(await s.takeOver()).toBe(true);
+      expect(page.seen).toEqual(['newer', 'reload']);
+      s.dispose();
+      expect((await open()).initial).toBe('{"layout":"mine"}');
+    });
+
+    test('nothing cached, and the account has none: what was done is saved', async () => {
+      const { account, page, open, tick } = flaky(null);
+      const s = await open();
+      page.touched = true;
+      s.storage.set('k', '{"layout":"first"}');
+      account.up = true;
+      await tick();
+      expect(page.seen).toEqual(['writer']);
+      await tick();
+      expect(account.puts).toEqual([{ layout: 'first' }]);
+      s.dispose();
+    });
+
+    // The same overwrite with an old copy in the cache: another device's
+    // newer layout lost to it with nobody touching anything
+    test('an older copy cached: Vela’s own write doesn’t reach the server, the newer one opens', async () => {
+      const { account, page, open, tick } = flaky(
+        { layout: 'newer' },
+        '{"layout":"old"}',
+      );
+      const s = await open();
+      expect(s.initial).toBe('{"layout":"old"}');
+      expect(s.status()).toBe('writer');
+      s.storage.set('k', '{"layout":"old","tidied":true}');
+      account.up = true;
+      await tick();
+      await tick();
+      expect(account.puts).toEqual([]);
+      expect(account.saved).toEqual({ layout: 'newer' });
+      expect(page.seen).toEqual(['reload']);
+      s.dispose();
+      expect((await open()).initial).toBe('{"layout":"newer"}');
+    });
+
+    test('the cached copy is the saved one: goes on, no reload', async () => {
+      const { account, page, open, tick } = flaky(
+        { layout: 'same' },
+        '{"layout":"same"}',
+      );
+      const s = await open();
+      s.storage.set('k', '{"layout":"same","tidied":true}');
+      account.up = true;
+      await tick();
+      expect(page.seen).toEqual([]);
+      page.touched = true;
+      s.storage.set('k', '{"layout":"changed"}');
+      await tick();
+      expect(account.puts).toEqual([{ layout: 'changed' }]);
+      s.dispose();
+    });
+
+    // Editing offline with a cached copy keeps working as it did: kept in
+    // this browser, sent later, last write wins
+    test('an older copy cached and edited: kept here and sent once reachable', async () => {
+      const { store, account, page, open, tick } = flaky(
+        { layout: 'newer' },
+        '{"layout":"old"}',
+      );
+      const s = await open();
+      page.touched = true;
+      s.storage.set('k', '{"layout":"edited"}');
+      expect(store.m.get(LOCAL_KEY)).toBe('{"layout":"edited"}');
+      expect(store.m.get(PENDING_KEY)).toBe('1');
+      account.up = true;
+      await tick();
+      expect(account.puts).toEqual([{ layout: 'edited' }]);
+      await tick();
+      expect(page.seen).toEqual([]);
+      s.dispose();
+    });
   });
 
   // Edits made right before the tab closed may never have reached the

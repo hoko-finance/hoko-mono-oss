@@ -1,4 +1,5 @@
 // Hoko — generated declarations; the source is not public. Elastic License 2.0, see LICENSE at the repository root.
+import { type StopPct } from '@/lib/perp-loss-sizing';
 import { type QtyGrid } from '@/lib/perp-protection-set';
 import type { ResolvedDraftRisk } from '@/lib/trade-prefs';
 import { type DraftTpsl } from './draft-tpsl';
@@ -9,7 +10,9 @@ export interface DraftRiskSizing {
 }
 export declare function isFirstDraftLeg(tpsl: DraftTpsl | undefined): boolean;
 export declare function pairedDraftLeg(args: {
-    prefs: Pick<ResolvedDraftRisk, 'mode' | 'rewardRisk' | 'costPct'>;
+    prefs: Pick<ResolvedDraftRisk, 'mode' | 'rewardRisk'> & {
+        costPct: StopPct;
+    };
     side: 'buy' | 'sell';
     leg: DragLeg;
     price: number;
@@ -89,7 +92,7 @@ export declare function lossUnitDraftLegs(args: {
     side: 'buy' | 'sell';
     anchor: number;
     leverage: number;
-    stopPct: number;
+    stopPct: StopPct;
     rewardRisk: number;
     tick: string | undefined;
 }): {

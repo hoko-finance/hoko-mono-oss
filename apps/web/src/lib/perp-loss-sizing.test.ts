@@ -2,6 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { PERP_NEW_RULE_DEFAULTS, perpAdhocTemplateCreate } from '@hoko/schemas';
 import { t } from '../i18n';
 import {
+  type AtrStop,
+  atrLiqWarning,
+  atrStopBeyondLiq,
   lossLegsBlock,
   lossLegsBlockText,
   lossMoveText,
@@ -15,6 +18,7 @@ import {
   orderStopPlan,
   perpLossForQuantity,
   perpQuantityForLoss,
+  stopPctKey,
 } from './perp-loss-sizing';
 import { perpOrderQty } from './perp-order-qty';
 import {
@@ -713,5 +717,103 @@ describe('fee-inclusive loss (#2226): open + close at the taker rate', () => {
     // Same legs either way: only the size changes
     expect(fee.stop).toBe(plain.stop);
     expect(fee.tp).toBe(plain.tp);
+  });
+});
+
+/** #2514: the stop set by multiple × ATR rather than a share of the margin */
+describe('ATR stop', () => {
+  const atr: AtrStop = { mult: 1.5, length: 14, interval: '1H', changePct: 3 };
+  const at = (leverage: number) => ({ stopPct: atr, leverage, rewardRisk: 2 });
+
+  test('leverage moves neither the stop nor the size', () => {
+    for (const leverage of [1, 5, 20]) {
+      const o = lossSideOutline({
+        side: 'buy',
+        price: 50_000,
+        ...at(leverage),
+      });
+      expect(o.stop).toBeCloseTo(48_500, 6);
+      expect(o.tp).toBeCloseTo(53_000, 6);
+      expect(
+        perpQuantityForLoss({ loss: 30, price: 50_000, ...at(leverage) }),
+      ).toBeCloseTo(0.02, 9);
+    }
+  });
+
+  test('the outline, the strategy and a chart pick agree on one distance', () => {
+    const tpl = lossStopTemplate(atr, 20, 2);
+    expect(tpl?.rules.map((r) => ('value' in r ? r.value : ''))).toEqual([
+      '3',
+      '6',
+    ]);
+    const pick = lossPickPlan({
+      side: 'sell',
+      kind: 'limit',
+      price: 50_000,
+      loss: 30,
+      lotSize: 0.0001,
+      qtyDp: 4,
+      marginMode: 'cross',
+      ...at(20),
+    });
+    expect(pick?.stop).toBeCloseTo(51_500, 6);
+    expect(pick?.tp).toBeCloseTo(47_000, 6);
+    expect(pick?.quantity).toBe(0.02);
+    expect(pick?.create).toEqual(tpl as NonNullable<typeof tpl>);
+  });
+
+  test('not available: every path is blocked, nothing falls back to a number', () => {
+    const none: AtrStop = { ...atr, changePct: undefined, unready: 'failed' };
+    const a = { stopPct: none, leverage: 10, rewardRisk: 2 };
+    expect(perpQuantityForLoss({ loss: 10, price: 100, ...a })).toBe(0);
+    expect(lossStopTemplate(none, 10, 2)).toBeUndefined();
+    expect(
+      orderStopPlan({ unit: 'loss', side: 'buy', templateId: 't', ...a }),
+    ).toEqual({ kind: 'blocked' });
+    expect(lossLegsBlockText({ side: 'buy', ...a })).toBe(
+      t('perp-loss-atr-failed'),
+    );
+  });
+
+  test('past the est. liquidation price: isolated (or unsaid) blocks, cross only warns', () => {
+    // 50x: 1/50 − 0.5% − 0.1% = 1.4% away; 20x: 4.4%
+    expect(atrStopBeyondLiq({ side: 'buy', stopPct: atr, leverage: 50 })).toBe(
+      true,
+    );
+    expect(lossLegsBlock({ side: 'buy', ...at(20) })).toBeUndefined();
+    for (const side of ['buy', 'sell'] as const) {
+      expect(lossLegsBlock({ side, ...at(50) })).toBe('beyond-liquidation');
+      expect(
+        lossLegsBlock({ side, ...at(50), marginMode: 'cross' }),
+      ).toBeUndefined();
+    }
+    const warn = { side: 'buy' as const, price: 100, tick: '0.1' };
+    expect(
+      atrLiqWarning({ ...warn, ...at(50), marginMode: 'cross' }),
+    ).toBeDefined();
+    expect(
+      atrLiqWarning({ ...warn, ...at(20), marginMode: 'cross' }),
+    ).toBeUndefined();
+    // The stop percent keeps its behavior at any leverage
+    expect(
+      lossLegsBlock({ side: 'buy', stopPct: 80, leverage: 125, rewardRisk: 2 }),
+    ).toBeUndefined();
+  });
+
+  test('100% or more below a long’s entry, and a short’s TP past zero', () => {
+    const wide = { stopPct: { ...atr, changePct: 120 }, leverage: 1 };
+    const m = { rewardRisk: 2, marginMode: 'cross' as const };
+    expect(lossLegsBlock({ side: 'buy', ...wide, ...m })).toBe(
+      'sl-beyond-zero',
+    );
+    expect(lossLegsBlock({ side: 'sell', ...wide, ...m })).toBe(
+      'tp-beyond-zero',
+    );
+  });
+
+  test('the idempotency part ignores the moving distance', () => {
+    expect(stopPctKey({ ...atr, changePct: 3.1 })).toBe(stopPctKey(atr));
+    expect(stopPctKey({ ...atr, mult: 2 })).not.toBe(stopPctKey(atr));
+    expect(stopPctKey(50)).toBe('50');
   });
 });

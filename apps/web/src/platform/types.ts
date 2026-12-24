@@ -237,8 +237,8 @@ export interface HokoDesktopBridge {
   /**
    * Which app window this page is in (#2338): `main` (the one window that
    * runs the notification runtime and feeds the tray price) or `popout` (a
-   * chart window opened from the 「行情」 page). Absent on older shells,
-   * which only ever have the main window
+   * further window opened from the 「行情」 page: one chart, or one of its
+   * layouts). Absent on older shells, which only ever have the main window
    */
   readonly windowRole?: 'main' | 'popout';
   /**
@@ -247,6 +247,15 @@ export interface HokoDesktopBridge {
    * rejects malformed values
    */
   readonly openChartWindow?: (chart: HokoDesktopChart) => Promise<void>;
+  /**
+   * Open a 「行情」 layout in a window of its own (#2492), by its id (null =
+   * the default one), or bring forward the app window that shows it. Main
+   * builds the URL and counts these windows with the popped-out charts; it
+   * rejects a malformed id. That window's `windowRole` is `popout` too.
+   * Absent on shells before it: they can't open one at all (`window.open`
+   * there goes to the system browser)
+   */
+  readonly openLayoutWindow?: (layoutId: string | null) => Promise<void>;
   /**
    * The menu bar / tray price (#2338), from the main window only; `null`
    * clears it. Text the page has already formatted — main shows it as is,

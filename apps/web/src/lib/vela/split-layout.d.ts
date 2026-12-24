@@ -1,4 +1,5 @@
 // Hoko — generated declarations; the source is not public. Elastic License 2.0, see LICENSE at the repository root.
+import { msg } from '@luxalgo/vela/plugin';
 import type { KeyBindingDescriptor } from '@luxalgo/vela/ui';
 import { type CellSeed, type LayoutDefinition, type WorkspaceState } from '@luxalgo/vela/workspace';
 import { type ChartGrid } from './chart-grids';
@@ -42,6 +43,19 @@ export interface MaximizeWorkspace {
     };
 }
 export declare function registerMaximizeKey(ws: MaximizeWorkspace): () => void;
+export declare const FULLSCREEN_KEY_ID = "chart.fullscreen";
+export interface FullscreenWorkspace {
+    readonly fullscreen: boolean;
+    setFullscreen(on: boolean): void;
+    toast(message: string, kind: 'info'): void;
+    readonly i18n: {
+        t(message: ReturnType<typeof msg>): string;
+    };
+    readonly keymap: MaximizeWorkspace['keymap'] & {
+        unregister(id: string): void;
+    };
+}
+export declare function shareFullscreenKey(ws: FullscreenWorkspace): () => void;
 export interface CellDrawings {
     toJSON(): unknown;
     fromJSON(doc: unknown): void;

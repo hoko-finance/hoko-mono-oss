@@ -230,6 +230,7 @@ export function perpPlanOrderDigestInput(req: {
   leverage?: number;
   reduceOnly?: boolean;
   templateId?: string;
+  ttlMinutes?: number;
 }): string {
   return canonicalJson({
     kind: 'perp.plan',
@@ -246,6 +247,8 @@ export function perpPlanOrderDigestInput(req: {
     leverage: req.leverage,
     reduceOnly: req.reduceOnly ?? false,
     templateId: req.templateId,
+    // Omitted is dropped by canonicalJson: digests from before the field stay
+    ttlMinutes: req.ttlMinutes,
   });
 }
 

@@ -2,6 +2,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '@/i18n';
 import { fmtPrice } from '@/lib/price-format';
+import type { LabelAnchor } from '@/lib/vela/chart-trading';
 import {
   type DraftSlEstimate,
   type DraftTpEstimate,
@@ -13,7 +14,6 @@ import {
   draftLegOfKey,
   draftRatioText,
 } from '@/lib/vela/draft-tpsl';
-import type { LabelAnchor } from '@/lib/vela/perp-vela-chart';
 import type { PriceBand } from '@/lib/vela/pick-orders';
 import type { ChartPick } from './perp-chart-pick-order';
 import { EstRow, feeRateText, PriceTagPopover } from './perp-chart-tpsl-pnl';

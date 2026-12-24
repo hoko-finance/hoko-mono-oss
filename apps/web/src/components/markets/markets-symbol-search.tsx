@@ -9,7 +9,9 @@
  *   watchedContractsQuery, same keys, same cache as the perps page);
  * - Vela's venues (Binance, Hyperliquid): the provider's own symbol list
  *   (the browser asks the venue; no prices). Binance adds its USDT spot
- *   pairs, which Vela's Binance source charts as well as the perps.
+ *   pairs, which Vela's Binance source charts as well as the perps. Their
+ *   24h turnover is asked for separately (venue-turnover.ts) and fills in
+ *   when it lands.
  *
  * - stocks, ETFs, forex, futures, indices (#2285): `/market-data/symbols`
  *   by class, with the user's own Alpaca / Massive key (the server picks the
@@ -43,6 +45,7 @@ import { useMarketDataSettings } from '@/lib/market-data';
 import { dataLogoUrl } from '@/lib/markets/data-logos';
 import { DATA_VENUE_OF, isDataVenue } from '@/lib/markets/data-venues';
 import { marketsTicker } from '@/lib/markets/ticker';
+import { fetchVenueTurnover } from '@/lib/markets/venue-turnover';
 import { isTradFiUnderlying } from '@/lib/perp-qty-unit';
 import { fmtPrice } from '@/lib/price-format';
 import { baseLogoUrl, venueLogoUrl } from '@/lib/symbol-logo';
@@ -116,6 +119,7 @@ export function watchSymbolOf(row: SymbolSearchRow): string | undefined {
 /** One of our venues' contracts → a row */
 export function contractRow(venue: string, c: PerpContract): SymbolSearchRow {
   const change = Number(c.change24hPct);
+  const turnover = Number(c.turnover24h);
   return {
     id: rowIdOf(venue, c.symbol),
     ticker: marketsTicker(venue, c.symbol),
@@ -126,6 +130,8 @@ export function contractRow(venue: string, c: PerpContract): SymbolSearchRow {
     icon: baseLogoUrl(c.base),
     price: fmtPrice(c.last, c.tickSize),
     ...(Number.isFinite(change) ? { changePct: change } : {}),
+    // '0' is the server's "can't be computed"
+    ...(turnover > 0 ? { turnover24h: turnover } : {}),
   };
 }
 
@@ -137,6 +143,8 @@ export function contractRow(venue: string, c: PerpContract): SymbolSearchRow {
 export function venueRow(
   venue: string,
   r: { ticker: string; description?: string; type?: string },
+  /** 24h turnover in dollars, once known */
+  turnover24h?: number,
 ): SymbolSearchRow | null {
   const perp = r.type === 'futures';
   if (!perp && !(r.type === 'crypto' && /\/\s*USDT$/.test(r.description ?? '')))
@@ -150,6 +158,7 @@ export function venueRow(
     category: 'crypto',
     kind: perp ? 'perp' : 'spot',
     icon: venueLogoUrl(r.ticker),
+    ...(turnover24h !== undefined ? { turnover24h } : {}),
   };
 }
 
@@ -558,6 +567,26 @@ export function MarketsSymbolSearch({
     })),
   });
 
+  // No polling: a day's total barely moves while the dialog is open. A
+  // failure only leaves the numbers out (not in `notice`: the list is there)
+  const turnoverQs = useQueries({
+    queries: extraVenues.map((ex, i) => {
+      const listed = venueQs[i]?.data;
+      return {
+        queryKey: ['markets-search-venue-turnover', ex],
+        queryFn: ({ signal }: { signal: AbortSignal }) =>
+          fetchVenueTurnover(
+            ex,
+            (listed ?? []).map((r) => r.ticker),
+            signal,
+          ),
+        enabled: open && listed !== undefined,
+        staleTime: 5 * 60_000,
+        retry: 1,
+      };
+    }),
+  });
+
   // Market-data classes: only the ones a key of the user's covers
   const settingsQ = useMarketDataSettings(open);
   // Unreadable reads as no keys: the classes stay locked, rather than empty
@@ -609,7 +638,7 @@ export function MarketsSymbolSearch({
   const extraLists = extraVenues.map((ex, i) =>
     rankVenueRows(
       (venueQs[i]?.data ?? [])
-        .map((r) => venueRow(ex, r))
+        .map((r) => venueRow(ex, r, turnoverQs[i]?.data?.[r.ticker]))
         .filter((r): r is SymbolSearchRow => r !== null),
     ),
   );

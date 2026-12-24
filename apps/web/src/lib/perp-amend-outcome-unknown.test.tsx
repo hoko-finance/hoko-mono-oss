@@ -24,6 +24,8 @@ mock.module('../lib/privy-token', () => ({
 const {
   amendGroupOutcomeLine,
   isAmendOutcomeUnknown,
+  perpRejectText,
+  protectionRejectText,
   useAmendPerpPlanOrder,
   useAmendPerpPlanOrderGroup,
   useAmendPerpPositionTpsl,
@@ -232,6 +234,29 @@ describe('amend outcome unknown (api 502 + ackUnknown)', () => {
     );
     expect(h.refresh).toHaveBeenCalledWith({ queryKey: ['activity'] });
     await h.done();
+  });
+
+  test("protection set: trigger already crossed → about the user's trigger, not a template's levels", async () => {
+    reply = { status: 422, body: { error: 'trigger_price_crossed' } };
+    const h = harness(() => useSetPerpProtection());
+    await act(async () => {
+      await h.result.current.mutateAsync(setReq).catch(() => {});
+    });
+    expect(err.mock.calls.at(-1)?.[0]).toBe(
+      t('perp-protection-trigger-crossed'),
+    );
+    await h.done();
+    // One item of a receipt (editor / row dialog) reads the same; other
+    // codes and the template path keep the generic table
+    expect(protectionRejectText('trigger_price_crossed', 'okx')).toBe(
+      t('perp-protection-trigger-crossed'),
+    );
+    expect(protectionRejectText('no_position')).toBe(
+      perpRejectText('no_position'),
+    );
+    expect(perpRejectText('trigger_price_crossed')).toBe(
+      t('perp-tp-sl-levels-derived-from-lots'),
+    );
   });
 
   test('protection set: a rejection or an unknown placement → the generic partial line', async () => {

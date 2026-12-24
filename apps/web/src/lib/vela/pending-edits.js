@@ -1,0 +1,2 @@
+/*! Hoko — compiled output; the source is not public. Elastic License 2.0, see LICENSE at the repository root. Built on Vela (@luxalgo/vela, Apache-2.0): see apps/web/public/licenses/vela/. */
+export function flushPendingEdits(n){const t=n?.flushPendingState;if(typeof t==="function")t.call(n)}export function markPendingEdit(n){const t=n?.markStateDirty;if(typeof t==="function")t.call(n)}

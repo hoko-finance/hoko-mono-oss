@@ -1,8 +1,9 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { t } from '@/i18n';
 import { useMarketsAccess } from '@/lib/markets/access';
+import { reportLayoutWindow } from '@/lib/markets/layout-window';
 import { MARKETS_WIDE_QUERY } from '@/lib/markets/nav';
 import { isPopoutWindow } from '@/platform';
 
@@ -10,17 +11,19 @@ import { isPopoutWindow } from '@/platform';
 const MarketsChart = lazy(() =>
   Promise.all([
     import('@/components/markets/markets-chart'),
+    import('@/components/markets/markets-layouts'),
+    import('@/components/markets/markets-popout'),
     import('@/lib/vela/locale').then((m) => m.loadVelaLocale()),
-  ]).then(([m]) => ({
-    default: (props: { popoutSearch: URLSearchParams | null }) => (
-      <m.MarketsChart
-        popout={
-          props.popoutSearch
-            ? (m.parseMarketsPopout(props.popoutSearch) ?? undefined)
-            : undefined
-        }
-      />
-    ),
+  ]).then(([m, l, p]) => ({
+    default: (props: { popoutSearch: URLSearchParams | null }) => {
+      const popout =
+        props.popoutSearch && m.parseMarketsPopout(props.popoutSearch);
+      return popout ? (
+        <p.MarketsPopoutWindow Chart={m.MarketsChart} popout={popout} />
+      ) : (
+        <l.MarketsLayouts Chart={m.MarketsChart} />
+      );
+    },
   })),
 );
 
@@ -36,13 +39,18 @@ export function MarketsPage() {
   const allowed = useMarketsAccess();
   /**
    * A chart window popped out of this page in the desktop app (#2338)
-   * opens on `?popout=`. Read once: the window rewrites it as its chart
-   * changes, which must not rebuild the chart. A browser tab ignores it
+   * opens on `?popout=`; one of a layout (#2492) on `?layout=`, as any tab.
+   * Read once: the window rewrites it as its chart changes, which must not
+   * rebuild the chart. A browser tab ignores it
    */
   const [popoutSearch] = useState(() =>
     isPopoutWindow() ? new URLSearchParams(window.location.search) : null,
   );
   const wide = useMediaQuery(MARKETS_WIDE_QUERY);
+  // Before anything that can keep the charts from showing
+  useEffect(() => {
+    reportLayoutWindow(new URLSearchParams(window.location.search));
+  }, []);
   if (allowed === undefined) return <Pending />;
   if (!allowed) return <Navigate to='/' replace />;
   if (!wide) {
