@@ -23,7 +23,8 @@ import type { ExchangeId } from '@hoko/schemas';
 /** Venue ticker as Vela lists it (`BTCUSDT.P`, `BTC`, `xyz:AAPL`) → dollars */
 export type VenueTurnover = Record<string, number>;
 
-const USD_QUOTE = /(USDT|USDC|USD1|FDUSD|U)$/;
+/** A dollar-pegged quote at the end of a Binance symbol */
+export const USD_QUOTE = /(USDT|USDC|USD1|FDUSD|U)$/;
 
 const dollars = (v: unknown): number | undefined => {
   const n = Number(v);
@@ -70,7 +71,10 @@ export function hyperliquidDexes(tickers: readonly string[]): string[] {
   ];
 }
 
-async function json(url: string, init: RequestInit): Promise<unknown> {
+export async function venueJson(
+  url: string,
+  init: RequestInit,
+): Promise<unknown> {
   const res = await fetch(url, init);
   if (!res.ok) throw new Error(`${new URL(url).host} ${res.status}`);
   return res.json();
@@ -89,17 +93,17 @@ export async function fetchVenueTurnover(
   const parts: Promise<VenueTurnover>[] =
     venue === 'binance'
       ? [
-          json('https://fapi.binance.com/fapi/v1/ticker/24hr', { signal }).then(
-            (b) => binanceTurnover(b, '.P'),
-          ),
-          json(
+          venueJson('https://fapi.binance.com/fapi/v1/ticker/24hr', {
+            signal,
+          }).then((b) => binanceTurnover(b, '.P')),
+          venueJson(
             'https://api.binance.com/api/v3/ticker/24hr?type=MINI&symbolStatus=TRADING',
             { signal },
           ).then((b) => binanceTurnover(b, '')),
         ]
       : venue === 'hyperliquid'
         ? hyperliquidDexes(tickers).map((dex) =>
-            json('https://api.hyperliquid.xyz/info', {
+            venueJson('https://api.hyperliquid.xyz/info', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ type: 'metaAndAssetCtxs', dex }),

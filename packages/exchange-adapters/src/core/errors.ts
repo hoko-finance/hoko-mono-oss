@@ -230,3 +230,15 @@ export class RequestTimeoutError extends NetworkError {
  * filled. Never construct it on any POST failure path.
  */
 export class PreWriteTimeoutError extends RequestTimeoutError {}
+
+/**
+ * A pre-read of a write answered 429 (#2598): like the deadline above, the
+ * POST never left, so the write **definitely didn't happen**. As a plain
+ * RateLimitError it landed in "outcome unknown" and left a pending row for an
+ * order the exchange never saw.
+ *
+ * A subclass, not a sibling: every caller's "definitely not placed" branch
+ * tests PreWriteTimeoutError, and this must take the same branch. Same red
+ * line: a 429 to the POST itself is never this class.
+ */
+export class PreWriteRateLimitError extends PreWriteTimeoutError {}

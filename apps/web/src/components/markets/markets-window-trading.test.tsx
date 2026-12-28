@@ -31,6 +31,11 @@ const { t } = await import('@/i18n');
 const { readThemeColors } = await import('@/lib/chart-theme');
 const { perpMarketQuery } = await import('@/lib/perp-market');
 const { useTradeAccountStore } = await import('@/lib/trade-account-store');
+const chartTrading = await import('@/lib/vela/chart-trading');
+const alertStore = await import('@/lib/price-alerts/store');
+const { fakeServer, newAlert } = await import(
+  '@/lib/price-alerts/test-fixtures'
+);
 const { MarketsWindowTrading } = await import('./markets-window-trading');
 type WindowTradeHandle = import('./markets-window-trading').WindowTradeHandle;
 
@@ -119,6 +124,7 @@ function page(tick: string | null = '0.1') {
             onHandle={onHandle}
             onDrawHline={() => {}}
             onAddAlert={() => {}}
+            onEditAlert={() => {}}
           />
         )}
       </QueryClientProvider>
@@ -252,4 +258,19 @@ describe('nothing is picked before the leverage and the tick size are read', () 
       globalThis.fetch = never;
     }
   });
+});
+
+test('its price alerts are drawn with its orders, on its own feed only', async () => {
+  const push = spyOn(chartTrading, 'pushOrderLines');
+  alertStore.setPriceAlertsTransport(fakeServer().transport);
+  await alertStore.loadPriceAlerts('u1');
+  const alert = { exchange: 'bitget', symbol: BTC } as const;
+  alertStore.createPriceAlert(newAlert({ ...alert, env: 'demo' }));
+  alertStore.createPriceAlert(newAlert({ ...alert, env: 'live' }));
+  page();
+  expect(push.mock.calls.at(-1)?.[2]?.map((l) => l.label)).toEqual([
+    '🔔 100.0',
+  ]);
+  push.mockRestore();
+  await act(() => alertStore.loadPriceAlerts(null));
 });

@@ -150,20 +150,29 @@ function MenuBody({
         {ids.map((id) => {
           const name = layoutName(id, list) ?? t('markets-layout-default');
           const used = inUse.has(id);
+          // One window at a time saves a layout: switched to while another
+          // has it, this one could only look at it. The mark on the row says
+          // why; it can be picked again as soon as that window closes or
+          // goes to another layout
+          const taken = used && id !== current;
           return (
             <li
               key={id ?? 'default'}
-              className='flex items-center rounded-[5px] hover:bg-secondary/50'
+              className={cn(
+                'flex items-center rounded-[5px]',
+                !taken && 'hover:bg-secondary/50',
+              )}
             >
               <button
                 type='button'
                 aria-current={id === current}
+                disabled={taken}
                 onClick={() =>
                   run(() => {
                     if (id !== current) onPick(id);
                   })
                 }
-                className='flex pointer-coarse:min-h-11 min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-[13px]'
+                className='flex pointer-coarse:min-h-11 min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-[13px] disabled:cursor-default disabled:text-muted-foreground'
               >
                 <Check
                   className={cn(

@@ -1,5 +1,8 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import { BitgetPrivateTradingClient } from './bitget/rest-private';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import {
+  BitgetPrivateTradingClient,
+  resetBitgetAccountCaches,
+} from './bitget/rest-private';
 import { OkxPrivateTradingClient } from './okx/rest-private';
 
 /**
@@ -10,6 +13,7 @@ import { OkxPrivateTradingClient } from './okx/rest-private';
  * → undefined — callers fall back to the conservative constant, never 0.
  */
 const original = globalThis.fetch;
+beforeEach(resetBitgetAccountCaches);
 afterEach(() => {
   globalThis.fetch = original;
 });
@@ -106,7 +110,7 @@ describe('Bitget getTakerFeeRate', () => {
     });
   const ok = (data: unknown) => ({ code: '00000', msg: 'success', data });
 
-  test('all-fee-rate queried by category + symbol, takes the row matching symbol; positive values as is', async () => {
+  test('all-fee-rate queried once per category, takes the row matching symbol; positive values as is', async () => {
     const calls = stub(
       ok([
         { symbol: 'BTCUSDT', makerFeeRate: '0.0001', takerFeeRate: '0.0009' },
@@ -119,17 +123,40 @@ describe('Bitget getTakerFeeRate', () => {
     );
     // The per-pair /fee-rate returns 40404 on demo trading, so it isn't used
     expect(calls[0]).toContain('/api/v3/account/all-fee-rate?');
-    expect(calls[0]).toContain('symbol=ETHUSDT');
     expect(calls[0]).toContain('category=USDT-FUTURES');
+    // The endpoint allows 3 / s: the other contracts read the same table (#2598)
+    await Promise.all([
+      client().getTakerFeeRate(perp('bitget', 'BTC-USDT-PERP')),
+      client().getTakerFeeRate(perp('bitget')),
+    ]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).not.toContain('symbol=');
+  });
+
+  test('a symbol the table lacks is asked for on its own', async () => {
+    const calls = stub(ok([{ symbol: 'BTCUSDT', takerFeeRate: '0.0006' }]));
+    await client().getTakerFeeRate(perp('bitget'));
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toContain('symbol=ETHUSDT');
+  });
+
+  test('a failed read isn’t kept', async () => {
+    stub({ code: '40000', msg: 'busy' });
+    await expect(client().getTakerFeeRate(perp('bitget'))).rejects.toThrow();
+    stub(ok([{ symbol: 'ETHUSDT', takerFeeRate: '0.0006' }]));
+    expect(await client().getTakerFeeRate(perp('bitget'))).toBe(0.0006);
   });
 
   test('unreadable → undefined (empty array / symbol missing / empty string); negative (fee kickback) counts as 0', async () => {
     stub(ok([]));
     expect(await client().getTakerFeeRate(perp('bitget'))).toBeUndefined();
+    resetBitgetAccountCaches();
     stub(ok([{ symbol: 'BTCUSDT', takerFeeRate: '0.0006' }]));
     expect(await client().getTakerFeeRate(perp('bitget'))).toBeUndefined();
+    resetBitgetAccountCaches();
     stub(ok([{ symbol: 'ETHUSDT', takerFeeRate: '' }]));
     expect(await client().getTakerFeeRate(perp('bitget'))).toBeUndefined();
+    resetBitgetAccountCaches();
     stub(ok([{ symbol: 'ETHUSDT', takerFeeRate: '-0.0001' }]));
     expect(await client().getTakerFeeRate(perp('bitget'))).toBe(0);
   });

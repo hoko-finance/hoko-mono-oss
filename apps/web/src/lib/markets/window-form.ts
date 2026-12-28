@@ -1,19 +1,11 @@
 import type { ExchangeId, PerpMarginMode } from '@hoko/schemas';
-import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { PerpLeverageSides } from '@/components/perp-leverage-dialog';
-import { useMarketChannels } from '@/hooks/use-market-ws';
-import {
-  marketEnvOf,
-  restInterval,
-  WS_TICKER_EXCHANGES,
-} from '@/lib/market-live';
 import { parsePerpSymbol } from '@/lib/perp-format';
-import { perpMarketQuery } from '@/lib/perp-market';
 import { usePerpLeverageInfo, usePerpPositions } from '@/lib/perp-orders';
 import { useTradeAccountId } from '@/lib/trade-account';
 import type { QuickTradeForm } from '@/lib/vela/quick-trade-bridge';
-import { FRESH_MS, isFresh, liveKey, useMarketStore } from '@/stores/market';
+import { useWindowTicker } from './window-ticker';
 
 /**
  * The order parameters of one 「行情」 window (epic #2516, #2520). On the
@@ -66,6 +58,13 @@ export const leverageRetryMs = (misses: number) =>
   Math.min(60_000, 10_000 * 2 ** Math.max(0, misses - 1));
 
 /**
+ * How long a leverage already read stands in while later reads fail. Placing
+ * sets the leverage it is given, so it can't stand in for ever: the user may
+ * have changed it in the exchange's own app meanwhile
+ */
+export const LEVERAGE_KEEP_MS = 5 * 60_000;
+
+/**
  * `form` undefined = not ready: every order entry says so and sends nothing.
  *
  * Two ways to have no leverage, told apart because only one mends itself:
@@ -81,6 +80,11 @@ export const leverageRetryMs = (misses: number) =>
  * page doesn't); an unset one may be set in the exchange's own app. By
  * react-query's own interval: it stops in a hidden tab, and windows on one
  * contract share one request.
+ *
+ * A failed read after a good one keeps the good one for `LEVERAGE_KEEP_MS`
+ * (#2598): the api answers a failure with 200 and `error`, which replaces the
+ * query's data, so one rate-limited refresh on focus used to stop ordering on
+ * a chart that knew its leverage. It is still asked again meanwhile.
  *
  * `confirmLeverage`: what the user just set, used while the exchange still
  * reads empty. It normally reads back at once; an OKX portfolio-margin
@@ -123,14 +127,30 @@ export function useWindowForm(
     }, []),
   );
   const leverage = leverageQ.data;
+  const readKey = `${exchange}|${accountId}|${symbol}|${marginMode}`;
+  /** The last leverage read, and for what */
+  const good = useRef<PerpLeverageSides & { key: string; at: number }>(null);
+  if (leverage?.long !== undefined && leverage.short !== undefined)
+    good.current = {
+      key: readKey,
+      at: leverageQ.dataUpdatedAt,
+      long: leverage.long,
+      short: leverage.short,
+    };
+  const kept =
+    leverage?.error !== undefined &&
+    good.current?.key === readKey &&
+    leverageQ.dataUpdatedAt - good.current.at < LEVERAGE_KEEP_MS
+      ? good.current
+      : undefined;
   const { last, mark } = useWindowPrices(exchange, simulated, symbol);
   // Kept with its margin mode: cross and isolated are two settings
   const [confirmed, setConfirmed] = useState<
     PerpLeverageSides & { marginMode: PerpMarginMode }
   >();
   const own = confirmed?.marginMode === marginMode ? confirmed : undefined;
-  const long = leverage?.long ?? own?.long;
-  const short = leverage?.short ?? own?.short;
+  const long = leverage?.long ?? own?.long ?? kept?.long;
+  const short = leverage?.short ?? own?.short ?? kept?.short;
   const synced = long !== undefined && short !== undefined;
   /** Which mode to order in isn't known before the positions are */
   const known = positions.data !== undefined;
@@ -168,37 +188,12 @@ export function useWindowForm(
   };
 }
 
-/**
- * Last and mark price: the ticker push, the market snapshot behind it (the
- * perps page's query and its rule, slow while the push is fresh). No order
- * book channel: nothing here reads one, and six windows' books are a lot
- */
+/** Last and mark price of the window's ticker */
 function useWindowPrices(
   exchange: ExchangeId,
   simulated: boolean,
   symbol: string,
 ): { last: number; mark: number } {
-  const env = marketEnvOf(simulated);
-  const channel =
-    WS_TICKER_EXCHANGES.has(exchange) && env
-      ? `md:ticker:${exchange}:${env}:${symbol}`
-      : undefined;
-  const channels = useMemo(() => (channel ? [channel] : []), [channel]);
-  useMarketChannels(channels);
-  const { data } = useQuery({
-    ...perpMarketQuery(exchange, simulated, symbol),
-    refetchInterval: restInterval([channel], FRESH_MS.ticker, 5_000),
-    retry: false,
-  });
-  const live = useMarketStore((s) =>
-    env ? s.tickers[liveKey(exchange, env, symbol)] : undefined,
-  );
-  const pushed =
-    live !== undefined && isFresh(live, FRESH_MS.ticker)
-      ? live.data
-      : undefined;
-  return {
-    last: Number(pushed?.last ?? data?.ticker.last),
-    mark: Number(pushed?.markPrice ?? data?.ticker.markPrice),
-  };
+  const ticker = useWindowTicker(exchange, simulated, symbol);
+  return { last: Number(ticker?.last), mark: Number(ticker?.markPrice) };
 }

@@ -106,7 +106,12 @@ import {
   fmtPct,
   parsePerpSymbol,
 } from '@/lib/perp-format';
-import { perpMarketQuery } from '@/lib/perp-market';
+import {
+  mergeTicker,
+  perpMarketQuery,
+  tickerOpenInterest,
+  tickerTurnover,
+} from '@/lib/perp-market';
 import {
   PERP_TRADE_EXCHANGES,
   usePerpExchange,
@@ -126,6 +131,7 @@ import {
 import { usePublishPerpSymbol } from '@/lib/perp-symbol-bridge';
 import { readPerpUrlTarget, withoutPerpUrlTarget } from '@/lib/perp-url-target';
 import { decimalsOf, fmtPrice } from '@/lib/price-format';
+import { lastPerpSymbol, rememberPerpSymbol } from '@/lib/resume-page';
 import { useScrollEdges } from '@/lib/scroll-edges';
 import {
   decodeTradeTarget,
@@ -204,21 +210,6 @@ const MOBILE_DEPTH_MIN = 4;
  * `bookDepthFor` gives it; it joins this table only if that covers DEPTH.
  */
 const WS_BOOK_EXCHANGES = new Set(['bitget']);
-
-/**
- * Overlays a WS frame on the REST snapshot: only fields the WS frame actually
- * carries a value for are overwritten.
- * `{...rest, ...live}` doesn't work: fields in the adapter like
- * `markPrice: undefined`, **key present with an empty value**, would
- * overwrite REST's value.
- */
-function mergeTicker<T extends object>(rest: T, live: T): T {
-  const out = { ...rest };
-  for (const [k, v] of Object.entries(live)) {
-    if (v !== undefined) (out as Record<string, unknown>)[k] = v;
-  }
-  return out;
-}
 
 /**
  * Last/mark price counts as stale once not refreshed for this long: the
@@ -1197,8 +1188,11 @@ export function PerpsPage() {
    */
   const [urlTarget] = useState(() => readPerpUrlTarget(location.search));
   const [selectedSymbol, setSelectedSymbol] = useState(
-    urlTarget.symbol ?? carry?.symbol ?? DEFAULT_SYMBOL,
+    // Remembered in an installed app only (#2560); the exchange always is
+    () =>
+      urlTarget.symbol ?? carry?.symbol ?? lastPerpSymbol() ?? DEFAULT_SYMBOL,
   );
+  useEffect(() => rememberPerpSymbol(selectedSymbol), [selectedSymbol]);
   // The status bar's watchlist strip (#1855) highlights this and switches
   // through this same setter (the one the contract picker gets)
   usePublishPerpSymbol(selectedSymbol, setSelectedSymbol);
@@ -1501,20 +1495,8 @@ export function PerpsPage() {
   const open24h = Number(ticker?.open24h);
   const change24h =
     Number.isFinite(last) && open24h > 0 ? last - open24h : undefined;
-  /**
-   * Turnover: Bitget's ticker provides it directly, OKX doesn't — when
-   * missing, approximate with "volume × last price"
-   */
-  const turnover24h = ticker?.turnover24h
-    ? Number(ticker.turnover24h)
-    : Number(ticker?.volume24h) * last;
-  /**
-   * Upstream open interest is always in base units; convert to quote with
-   * the mark price (last price if missing)
-   */
-  const openInterestUsd = ticker?.openInterest
-    ? Number(ticker.openInterest) * Number(ticker.markPrice ?? ticker.last)
-    : Number.NaN;
+  const turnover24h = ticker ? tickerTurnover(ticker) : Number.NaN;
+  const openInterestUsd = ticker ? tickerOpenInterest(ticker) : Number.NaN;
   const fundingRatePct = funding ? Number(funding.rate) * 100 : Number.NaN;
   /**
    * From lg up, the funding rate on the ticker bar carries a countdown (the

@@ -43,9 +43,9 @@ function TrayFeed() {
     });
   }, [quotesQ.data, watched]);
   const tick = trayTickOf(pickTrayRow(rows, choice));
-  const text = tick ? `${tick.symbol} ${tick.price}` : '';
+  const text = tick ? `${tick.symbol} ${tick.price} ${tick.change ?? ''}` : '';
 
-  // Keyed on the text: a refetch with the same price sends nothing
+  // Keyed on the text: a refetch that changes nothing shown sends nothing
   // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` is derived from `text`'s inputs every render; the text is the identity that matters
   useEffect(() => {
     setTrayPrice(tick);

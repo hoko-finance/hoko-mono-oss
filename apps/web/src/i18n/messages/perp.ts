@@ -4755,6 +4755,71 @@ export const perp = {
   'perp-hr-atr-bottom': { zh: 'K 线底部', en: 'Below the Bar' },
   'perp-hr-atr-color': { zh: '顶部颜色', en: 'Upper Color' },
   'perp-hr-atr-color-bottom': { zh: '底部颜色', en: 'Lower Color' },
+  // Multi-timeframe FVG study (lib/vela/fvg.ts)
+  'perp-fvg-title': {
+    zh: '多周期 FVG（公允价值缺口）',
+    en: 'Multi-timeframe FVG',
+  },
+  'perp-fvg-short-title': { zh: 'FVG', en: 'FVG' },
+  'perp-fvg-group': { zh: 'FVG', en: 'FVG' },
+  'perp-fvg-group-timeframes': { zh: '周期', en: 'Timeframes' },
+  'perp-fvg-group-style': { zh: '样式', en: 'Style' },
+  'perp-fvg-bars': { zh: '最近 N 根 K 线', en: 'Last N Bars' },
+  'perp-fvg-bars-tip': {
+    zh: '按每个周期自己的已收盘 K 线数：20 = 5m 看最近 20 根 5m，1W 看最近 20 根周线。只显示仍有效的 FVG：价格（含影线）走完整个缺口后消失，部分回补仍保留原来的区域',
+    en: 'Counted in each timeframe’s own closed bars: 20 = the last 20 5m bars for 5m, the last 20 weekly bars for 1W. Only valid gaps show: one goes once price (wicks included) has crossed all of it; a partly filled one keeps its original zone',
+  },
+  'perp-fvg-follow': {
+    zh: '只显示当前周期及以上',
+    en: 'Current Timeframe and Above Only',
+  },
+  'perp-fvg-follow-tip': {
+    zh: '开启：在下面勾选的周期里，从图表周期起往上显示，切换图表周期时自动跟随，最多几个见下一项。关闭：勾选的周期全部显示。回放时只显示图表自己的周期',
+    en: 'On: of the timeframes checked below, only the chart’s and those above it show, following it as you switch; the next setting caps how many. Off: every checked timeframe shows. A replay shows the chart’s own timeframe only',
+  },
+  'perp-fvg-nearest': {
+    zh: '最多显示几个周期',
+    en: 'Timeframes at Most',
+  },
+  'perp-fvg-nearest-tip': {
+    zh: '从图表周期起往上数：3 = 5m 图显示 5m、15m、1H，15m 图显示 15m、1H、4H。取消勾选其中一个时不会用更大的周期补上。只在上面的开关开启时生效',
+    en: 'Counted up from the chart’s timeframe: 3 = 5m, 15m and 1H on a 5m chart, 15m, 1H and 4H on a 15m one. Unchecking one of them doesn’t bring a larger one in. Applies only while the switch above is on',
+  },
+  'perp-fvg-tf-5m': { zh: '5m', en: '5m' },
+  'perp-fvg-tf-15m': { zh: '15m', en: '15m' },
+  'perp-fvg-tf-1h': { zh: '1H', en: '1H' },
+  'perp-fvg-tf-4h': { zh: '4H', en: '4H' },
+  'perp-fvg-tf-12h': { zh: '12H', en: '12H' },
+  'perp-fvg-tf-1d': { zh: '1D', en: '1D' },
+  'perp-fvg-tf-1w': { zh: '1W', en: '1W' },
+  'perp-fvg-midline': { zh: '显示中线', en: 'Show Midline' },
+  'perp-fvg-midline-tip': {
+    zh: '缺口上下沿正中间（50%）的价位，画成虚线；区域太矮时不画',
+    en: 'The price halfway between the gap’s edges (50%), dashed; left out when the zone is too thin',
+  },
+  'perp-fvg-menu-range': {
+    zh: '{bottom} – {top}，中线 {mid}',
+    en: '{bottom} – {top}, midline {mid}',
+  },
+  'perp-fvg-menu-color': { zh: '颜色', en: 'Color' },
+  'perp-fvg-menu-hide': { zh: '隐藏全部 {name}', en: 'Hide All {name}' },
+  'perp-fvg-menu-hide-one': { zh: '只隐藏这一个', en: 'Hide Only This One' },
+  'perp-fvg-menu-restore': {
+    zh: '恢复单独隐藏的 FVG（{n} 个）',
+    en: 'Restore Hidden FVGs ({n})',
+  },
+  'perp-fvg-menu-timeframes': { zh: '显示的周期', en: 'Timeframes Shown' },
+  'perp-fvg-menu-nearest': {
+    zh: '只显示当前周期起最近 {n} 个',
+    en: 'Nearest {n} from the Chart’s Up Only',
+  },
+  'perp-fvg-menu-settings': { zh: '指标设置…', en: 'Indicator Settings…' },
+  'perp-fvg-menu-remove': { zh: '移除 FVG 指标', en: 'Remove FVG Indicator' },
+  'perp-fvg-labels': { zh: '显示周期标签', en: 'Show Timeframe Labels' },
+  'perp-fvg-labels-tip': {
+    zh: '在价格轴前标出每个 FVG 的周期，例如「1W FVG」；关闭后全部不显示',
+    en: 'Names each gap’s timeframe in front of the price axis, e.g. “1W FVG”; off hides all of them',
+  },
   // Session breaks study (lib/vela/session-breaks.ts)
   'perp-sess-title': { zh: '交易时段分隔', en: 'Session Breaks' },
   'perp-sess-short-title': { zh: '时段分隔', en: 'Sessions' },

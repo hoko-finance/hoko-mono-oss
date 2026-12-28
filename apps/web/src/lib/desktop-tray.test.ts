@@ -30,6 +30,14 @@ describe('the tray price (#2338)', () => {
     expect(trayTickOf(ROWS[0] ?? null)).toEqual({
       symbol: 'BTC',
       price: '98,123.4',
+      change: '+0.00%',
+    });
+    const down = { ...row('BTC-USDT-PERP', '1'), change24hPct: '-0.7' };
+    expect(trayTickOf(down)?.change).toBe('-0.70%');
+    // Unknown: the price alone, not a dash the shell would refuse
+    expect(trayTickOf({ ...down, change24hPct: 'x' })).toEqual({
+      symbol: 'BTC',
+      price: '1.0',
     });
     expect(trayTickOf(row('BTC-USDT-PERP', 'x'))).toBeNull();
     expect(trayTickOf(null)).toBeNull();

@@ -34,6 +34,7 @@ import type {
   MarketsSaveFailure,
   MarketsStateStore,
 } from '@/lib/markets/state';
+import { useMarketsTitle } from '@/lib/markets/window-title';
 import { isUnsaved, MarketsLayoutBanner } from './markets-layout-banner';
 import {
   LayoutDeleteDialog,
@@ -116,7 +117,7 @@ export function AccountLayouts({
   const [asking, setAsking] = useState<Asking | null>(null);
   const [taking, setTaking] = useState(false);
   const name = layoutName(id, list);
-  useWindowTitle(
+  useMarketsTitle(
     name === undefined
       ? t('markets-nav')
       : t('markets-layout-window-title', { name }),
@@ -356,19 +357,3 @@ function openWindow(hub: LayoutHub, id: string, name: string, inUse: boolean) {
 }
 
 const UNREACHABLE: MarketsLayoutsFailure = { ok: false, reason: 'retry' };
-
-/**
- * The window's title while the page shows, so that several windows can be
- * told apart in the Dock and the window menu; the one before comes back
- */
-function useWindowTitle(title: string) {
-  useEffect(() => {
-    const before = document.title;
-    return () => {
-      document.title = before;
-    };
-  }, []);
-  useEffect(() => {
-    document.title = title;
-  }, [title]);
-}

@@ -25,6 +25,7 @@ import {
   NavLink,
   Route,
   Routes,
+  useLocation,
   useMatch,
   useNavigate,
 } from 'react-router-dom';
@@ -42,6 +43,7 @@ import { DesktopNotificationRuntime } from '@/components/desktop-notification-ru
 import { DesktopTrayRuntime } from '@/components/desktop-tray-runtime';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { LegalRedirect } from '@/components/legal-redirect';
+import { MarketsWindowRestore } from '@/components/markets/markets-window-restore';
 import { NativePushRuntime } from '@/components/native-push-runtime';
 import { PriceAlertRuntime } from '@/components/price-alert-runtime';
 import { PriceAlertToastContainer } from '@/components/price-alert-toasts';
@@ -79,6 +81,7 @@ import {
 } from '@/lib/notifications';
 import { CAN_SWITCH_TRADE_MODE } from '@/lib/paper-mode';
 import { ignorePasswordManagers } from '@/lib/password-managers';
+import { rememberCurrentPage } from '@/lib/resume-page';
 import { setSoundFailureReporter, useSoundUnlock } from '@/lib/sounds';
 import {
   identifyUser,
@@ -1017,6 +1020,20 @@ function NoTopBar() {
   return null;
 }
 
+const EDITION_PAGES = HOST.editionDesktopNav.map((item) => item.to);
+
+/**
+ * What an installed app opens on next time (lib/resume-page.ts). Here, so
+ * only pages actually shown to a signed-in user count. Not a window opened
+ * for its charts: those come back by themselves (MarketsWindowRestore)
+ */
+function useRememberPage(solo: boolean) {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (!solo) rememberCurrentPage(pathname, EDITION_PAGES);
+  }, [pathname, solo]);
+}
+
 function Layout({ children }: { children: React.ReactNode }) {
   useMarketWs();
   // Mounted here, not just on the notification settings panel: preferences
@@ -1035,6 +1052,7 @@ function Layout({ children }: { children: React.ReactNode }) {
   const toastPosition = isMobile ? 'top-center' : 'top-right';
   const appToasts = useRef<HTMLDivElement>(null);
   const solo = useSoloMarkets();
+  useRememberPage(solo);
   return (
     <div className='min-h-dvh'>
       {solo ? <NoTopBar /> : <TopBar />}
@@ -1059,6 +1077,9 @@ function Layout({ children }: { children: React.ReactNode }) {
       <BottomTabs />
       <StatusBar />
       <InstallHint />
+      {/* Installed web app only (#2554): reopens the 「行情」 layout windows
+          that were open when it quit */}
+      <MarketsWindowRestore />
       {/* Global mounts from the edition seam (render null, side effects that
           subscribe to the route); absent in the open-source edition */}
       {EditionMounts && <EditionMounts />}

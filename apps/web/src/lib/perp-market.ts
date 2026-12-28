@@ -1,4 +1,4 @@
-import type { PerpTriggerPriceType } from '@hoko/schemas';
+import type { PerpTriggerPriceType, Ticker } from '@hoko/schemas';
 import { useQuery } from '@tanstack/react-query';
 import { api, queryInit } from '@/lib/api';
 import { marketEnvOf } from '@/lib/market-live';
@@ -79,4 +79,39 @@ export function trackRefPrice(
 ): number | undefined {
   const v = prices[src];
   return v > 0 ? v : undefined;
+}
+
+/**
+ * Overlays a WS frame on the REST snapshot: only fields the WS frame actually
+ * carries a value for are overwritten.
+ * `{...rest, ...live}` doesn't work: fields in the adapter like
+ * `markPrice: undefined`, **key present with an empty value**, would
+ * overwrite REST's value.
+ */
+export function mergeTicker<T extends object>(rest: T, live: T): T {
+  const out = { ...rest };
+  for (const [k, v] of Object.entries(live)) {
+    if (v !== undefined) (out as Record<string, unknown>)[k] = v;
+  }
+  return out;
+}
+
+/**
+ * 24h turnover in quote: Bitget's ticker provides it directly, OKX doesn't —
+ * when missing, approximate with "volume × last price". NaN = not known
+ */
+export function tickerTurnover(tk: Ticker): number {
+  return tk.turnover24h
+    ? Number(tk.turnover24h)
+    : Number(tk.volume24h) * Number(tk.last);
+}
+
+/**
+ * Open interest in quote: upstream's is always in base units, converted with
+ * the mark price (last price if missing). NaN = not known
+ */
+export function tickerOpenInterest(tk: Ticker): number {
+  return tk.openInterest
+    ? Number(tk.openInterest) * Number(tk.markPrice ?? tk.last)
+    : Number.NaN;
 }

@@ -8,6 +8,7 @@ import { perpMarketQuery } from '@/lib/perp-market';
 import { useTradeAccountStore } from '@/lib/trade-account-store';
 import { setupDom } from '../../test/dom';
 import {
+  LEVERAGE_KEEP_MS,
   leverageRetryMs,
   useWindowForm,
   windowMarginMode,
@@ -121,6 +122,54 @@ describe('useWindowForm', () => {
       leverageUnset: false,
       form: { leverageSynced: true, leverage: { long: 5, short: 7 } },
     });
+  });
+
+  test('a failed read after a good one keeps it for a while, for the same contract only', () => {
+    client.setQueryData(['perp-positions'], { positions: [] });
+    const { result, rerender } = renderHook(
+      ({ symbol }) => useWindowForm('bitget', true, symbol),
+      {
+        initialProps: { symbol: BTC },
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    const at = Date.now();
+    const answer = (v: object, updatedAt: number, symbol = BTC) =>
+      act(() => {
+        client.setQueryData(
+          ['perp-leverage', 'bitget', 'a', symbol, 'isolated'],
+          v,
+          { updatedAt },
+        );
+      });
+    answer({ long: 10, short: 20 }, at);
+    rerender({ symbol: BTC });
+    answer({ error: 'exchange_unavailable' }, at + 60_000);
+    rerender({ symbol: BTC });
+    expect(result.current).toMatchObject({
+      leverageFailed: false,
+      form: { leverageSynced: true, leverage: { long: 10, short: 20 } },
+    });
+    // Too old to place by
+    answer({ error: 'exchange_unavailable' }, at + LEVERAGE_KEEP_MS);
+    rerender({ symbol: BTC });
+    expect(result.current).toMatchObject({
+      leverageFailed: true,
+      form: { leverageSynced: false },
+    });
+    // Read, and none is set any more: not covered by the old value
+    answer({ long: 10, short: 20 }, at);
+    answer({ marginMode: 'isolated' }, at + 1_000);
+    rerender({ symbol: BTC });
+    expect(result.current.leverageUnset).toBe(true);
+    // Another contract starts from nothing
+    const ETH = 'ETH-USDT-PERP';
+    answer({ long: 10, short: 20 }, at);
+    answer({ error: 'exchange_unavailable' }, at + 1_000, ETH);
+    rerender({ symbol: ETH });
+    expect(result.current.leverageFailed).toBe(true);
   });
 
   test('an unread leverage is asked for again, slower each time, and not once read', () => {

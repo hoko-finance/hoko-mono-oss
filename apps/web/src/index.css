@@ -332,7 +332,7 @@
   /*
    * Room taken by the floating "有新版本" (New version) / "添加到主屏幕"
    * (Add to Home Screen) card above the tab bar: its height plus a gap while
-   * one is showing, 0 otherwise. Written on <html> by components/pwa-prompts.tsx
+   * one is showing, 0 otherwise. Written on <html> by components/bottom-prompt-slot.tsx
    * and added to <main>'s small-screen bottom padding, so the page's last
    * rows can always be scrolled clear of the card (#1931: it covered setting
    * rows that couldn't be scrolled out from under it).

@@ -276,6 +276,20 @@ const accountReadRateLimit = rateLimit({
 });
 
 /**
+ * Chart fills (`/fills`): read from our own table, so none of the reasons
+ * for the tier above apply. Every chart asks for its own contract, and the
+ * 「行情」 page has many (18 over three windows seen in production): under the
+ * 90 / min above, one user was refused 21 times a minute around the clock,
+ * and charts lost their fill markers (#2595, since #2532). 300 fits 50
+ * charts at the 10s poll of web builds still open from before that fix.
+ */
+const chartFillsRateLimit = rateLimit({
+  windowMs: 60_000,
+  max: 300,
+  methods: ['GET'],
+});
+
+/**
  * Symbol cap and dedupe for the multi-contract query (/instruments) (audit
  * L-5 closure).
  * Previously there was neither a cap nor dedupe: an overlong string or the
@@ -607,7 +621,7 @@ const syncRoute = createRoute({
 const fillsRoute = createRoute({
   method: 'get',
   path: '/fills',
-  middleware: [requireAuth, accountReadRateLimit] as const,
+  middleware: [requireAuth, chartFillsRateLimit] as const,
   request: {
     query: z.object({
       exchange: exchangeId,

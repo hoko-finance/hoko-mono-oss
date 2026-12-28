@@ -353,24 +353,30 @@ export function usePerpOpenOrders(exchange: ExchangeId | undefined) {
 const FILLS_WINDOW_MS = 24 * 60 * 60_000;
 
 /**
+ * Fills change only when an order fills, and what this window does to an
+ * order refreshes them at once (activity-sync.ts). The poll is for the rest
+ * (a trigger firing, another device), and every chart runs its own: the
+ * 「行情」 page has a dozen and more (#2595).
+ */
+const FILLS_POLL_MS = 30_000;
+
+/**
  * Recent fills (buy/sell markers on the chart).
  *
- * sinceTs uses **a window start aligned to round times** rather than
- * `Date.now() - 24h`: the latter is a new number on every render, the
- * queryKey changes with it, and every render refetches. Aligned to 5
- * minutes, the key is stable within the same 5 minutes while the window
- * itself still rolls.
+ * The window start is worked out per request and is **not in the key**. It
+ * was, floored to 5 minutes, so every 5 minutes the key was a new query with
+ * no data: the markers went until it answered, and stayed gone when it
+ * failed (#2595). Under one key, react-query keeps the last fills through a
+ * refetch and through a failed one.
  */
 export function usePerpFills(
   exchange: ExchangeId | undefined,
   symbol: string,
   enabled = true,
 ) {
-  const bucket = 5 * 60_000;
-  const sinceTs = Math.floor((Date.now() - FILLS_WINDOW_MS) / bucket) * bucket;
   const accountId = useTradeAccountId(exchange);
   return useQuery({
-    queryKey: ['perp-fills', exchange, accountId, symbol, sinceTs],
+    queryKey: ['perp-fills', exchange, accountId, symbol],
     queryFn: async ({ signal }) => {
       const res = await api.perps.fills.$get(
         {
@@ -378,7 +384,7 @@ export function usePerpFills(
             exchange: exchange as ExchangeId,
             ...(accountId ? { accountId } : {}),
             symbol,
-            sinceTs: String(sinceTs),
+            sinceTs: String(Date.now() - FILLS_WINDOW_MS),
           },
         },
         queryInit(signal),
@@ -388,6 +394,7 @@ export function usePerpFills(
     },
     enabled: enabled && exchange !== undefined,
     ...READ_QUERY,
+    refetchInterval: FILLS_POLL_MS,
   });
 }
 

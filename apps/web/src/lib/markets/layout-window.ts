@@ -1,3 +1,4 @@
+import { isStandalone } from '@/lib/notifications';
 import {
   canOpenBrowserWindow,
   desktopLayoutWindow,
@@ -6,6 +7,7 @@ import {
 import type { LayoutHub } from './layout-hub';
 import { layoutOfSearch, soloLayoutSearch } from './layout-names';
 import { MARKETS_PATH } from './nav';
+import type { WindowBounds } from './window-restore';
 
 /**
  * Opening a 「行情」 layout in a window of its own (#2492): an app window in
@@ -106,6 +108,30 @@ function appeared(
 }
 
 /**
+ * Asks the browser for a layout's window, at `bounds` if it is one coming
+ * back (window-restore.ts).
+ *
+ * With a size it is a popup rather than a tab. From an installed app's
+ * window Chromium then makes it a window of that app, without the browser's
+ * tabs (chrome/browser/ui/navigator/browser_navigator.cc, `kNewPopup`).
+ *
+ * `noopener` although `open` then returns null, blocked or not: a window
+ * that can reach its opener shares its main thread, so two windows of six
+ * charts would slow each other down, and more charts at once is what the
+ * second window is for. Whether it opened shows by what it reports
+ */
+export function openPopup(id: string | null, bounds?: WindowBounds): void {
+  const width = Math.max(1024, bounds?.w ?? window.innerWidth);
+  const height = Math.max(600, bounds?.h ?? window.innerHeight);
+  const at = bounds ? `,left=${bounds.x},top=${bounds.y}` : '';
+  window.open(
+    `${MARKETS_PATH}?${soloLayoutSearch(id, isStandalone())}`,
+    '_blank',
+    `noopener,popup,width=${width},height=${height}${at}`,
+  );
+}
+
+/**
  * Call it straight from the click: browsers let a page open a window only
  * then, hence `inUse` handed in rather than asked for here
  */
@@ -131,16 +157,7 @@ export async function openLayoutWindow(
   // The new page claims the layout (what `inUse` goes by) only once it has
   // loaded: a second click before that must not open it twice
   if (inUse || opening.has(id)) return 'in-use';
-  // With a size it is a popup rather than a tab. From an installed app's
-  // window Chromium then makes it a window of that app, without the browser's
-  // tabs (chrome/browser/ui/navigator/browser_navigator.cc, `kNewPopup`).
-  //
-  // `noopener` although `open` then returns null, blocked or not: a window
-  // that can reach its opener shares its main thread, so two windows of six
-  // charts would slow each other down, and more charts at once is what the
-  // second window is for. Whether it opened shows by its claim on the layout
-  const features = `noopener,popup,width=${Math.max(1024, window.innerWidth)},height=${Math.max(600, window.innerHeight)}`;
-  window.open(`${MARKETS_PATH}?${soloLayoutSearch(id)}`, '_blank', features);
+  openPopup(id);
   // Without Web Locks there are no claims to see (layout-hub.ts)
   if (!(navigator as { locks?: LockManager }).locks) return 'opened';
   opening.add(id);

@@ -6,6 +6,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { type ManifestOptions, VitePWA } from 'vite-plugin-pwa';
 import { LANGS } from './src/i18n/lang';
 import { buildInfoDefines, readGitHead } from './src/lib/build-info';
+import { findChunkCycle } from './src/lib/chunk-cycle';
 import { parseExchangeSignupConfig } from './src/lib/exchange-signup';
 import {
   DEFAULT_MANIFEST_LANG,
@@ -238,6 +239,36 @@ function chunkSizeBudget(): Plugin {
   };
 }
 
+/**
+ * Fails the build when output chunks statically import each other in a loop.
+ *
+ * In a loop one chunk runs before the other's top-level values exist. The
+ * source has no such loop, so typecheck, tests and the dev server (no
+ * chunks) all pass and only the production build breaks (2026-12-28, see
+ * the vendor-vela-ui group below). Dynamic imports are fine: they run later.
+ */
+function chunkCycleGuard(): Plugin {
+  return {
+    name: 'hoko:chunk-cycle-guard',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const cycle = findChunkCycle(
+        new Map(
+          Object.values(bundle).flatMap((f) =>
+            f.type === 'chunk' ? [[f.fileName, f.imports] as const] : [],
+          ),
+        ),
+      );
+      if (cycle) {
+        this.error(
+          `打包出的文件互相引用，运行时会用到还没初始化的值：${cycle.join(' → ')}` +
+            '（原因与处理见 vite.config.ts 的 chunkCycleGuard）',
+        );
+      }
+    },
+  };
+}
+
 // Product form: responsive Web + PWA (PRD UI/UX Highlights)
 export default defineConfig(({ mode, command }) => ({
   define: {
@@ -357,6 +388,7 @@ export default defineConfig(({ mode, command }) => ({
     }),
     localizedManifests(),
     chunkSizeBudget(),
+    chunkCycleGuard(),
   ],
   build: {
     /**
@@ -433,6 +465,21 @@ export default defineConfig(({ mode, command }) => ({
             {
               name: 'vendor-vela',
               test: /node_modules[\\/]@luxalgo[\\/]vela[\\/]/,
+              includeDependenciesRecursively: false,
+            },
+            /**
+             * Vela's own UI kit, named so that no app code shares its chunk.
+             * Unnamed, rolldown merges it with whatever app modules have the
+             * same importers; the day one of those imports Vela itself, that
+             * chunk and vendor-vela import each other and Vela runs before
+             * its themes exist: every chart died with "Cannot read
+             * properties of undefined (reading 'background')" (2026-12-28,
+             * chart-body-menu.ts). `chunkCycleGuard` fails the build if any
+             * pair does this again.
+             */
+            {
+              name: 'vendor-vela-ui',
+              test: /node_modules[\\/](?:@luxalgo[\\/]vela-ui|@zag-js|@internationalized)[\\/]/,
               includeDependenciesRecursively: false,
             },
           ],

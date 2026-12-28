@@ -28,11 +28,14 @@
 import { isSafeProperty, scrubTokens } from '@hoko/telemetry/redact';
 import posthog from 'posthog-js';
 
-const TOKEN = __POSTHOG_TOKEN__;
-const HOST = __POSTHOG_HOST__;
-const DISABLED =
-  __TELEMETRY_DISABLED__ === '1' ||
-  __TELEMETRY_DISABLED__.toLowerCase() === 'true';
+// `typeof` guards: Vite replaces the names at build time, `bun test` doesn't,
+// and lib modules that report (direct-candles.ts) are imported by plain unit
+// tests. Undefined = no token = the no-op chain above
+const TOKEN = typeof __POSTHOG_TOKEN__ === 'undefined' ? '' : __POSTHOG_TOKEN__;
+const HOST = typeof __POSTHOG_HOST__ === 'undefined' ? '' : __POSTHOG_HOST__;
+const FLAG =
+  typeof __TELEMETRY_DISABLED__ === 'undefined' ? '' : __TELEMETRY_DISABLED__;
+const DISABLED = FLAG === '1' || FLAG.toLowerCase() === 'true';
 
 let ready = false;
 

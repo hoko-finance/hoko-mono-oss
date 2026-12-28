@@ -1,6 +1,7 @@
 import type { Candle, ExchangeId } from '@hoko/schemas';
 import { useQuery } from '@tanstack/react-query';
 import { api, queryInit } from '@/lib/api';
+import { type DirectDeps, withDirectHistory } from '@/lib/direct-candles';
 import { marketEnvOf } from '@/lib/market-live';
 
 /**
@@ -84,6 +85,37 @@ export async function fetchDailyForPeriods(
   return rows;
 }
 
+/**
+ * `fetchDailyForPeriods` for one contract: the latest page from the api, the
+ * older ones straight from the exchange like the charts' (#2602) — this row
+ * used to send its two Bitget history pages through our one egress IP on
+ * every small-screen chart opened
+ */
+export function fetchPerpDaily(
+  c: { exchange: ExchangeId; simulated: boolean; symbol: string },
+  viaApi: (args: {
+    symbol: string;
+    interval: '1D';
+    limit: number;
+    before?: number;
+  }) => Promise<Candle[]>,
+  deps?: DirectDeps,
+): Promise<Candle[]> {
+  const fetchPage = withDirectHistory(
+    { exchange: c.exchange, simulated: c.simulated, priceType: 'last' },
+    viaApi,
+    deps,
+  );
+  return fetchDailyForPeriods((before) =>
+    fetchPage({
+      symbol: c.symbol,
+      interval: '1D',
+      limit: 300,
+      ...(before === undefined ? {} : { before }),
+    }),
+  );
+}
+
 export function usePerpDailyCandles(
   exchange: ExchangeId | undefined,
   simulated: boolean | undefined,
@@ -93,23 +125,30 @@ export function usePerpDailyCandles(
   return useQuery({
     queryKey: ['perp-daily-periods', exchange, env, symbol],
     queryFn: ({ signal }) =>
-      fetchDailyForPeriods(async (before) => {
-        const res = await api.perps.candles.$get(
-          {
-            query: {
-              exchange: exchange as ExchangeId,
-              symbol,
-              interval: '1D',
-              limit: '300',
-              simulated: simulated ? 'true' : 'false',
-              ...(before === undefined ? {} : { before: String(before) }),
+      fetchPerpDaily(
+        {
+          exchange: exchange as ExchangeId,
+          simulated: simulated === true,
+          symbol,
+        },
+        async ({ interval, limit, before }) => {
+          const res = await api.perps.candles.$get(
+            {
+              query: {
+                exchange: exchange as ExchangeId,
+                symbol,
+                interval,
+                limit: String(limit),
+                simulated: simulated ? 'true' : 'false',
+                ...(before === undefined ? {} : { before: String(before) }),
+              },
             },
-          },
-          queryInit(signal),
-        );
-        if (!res.ok) throw new Error((await res.json()).error);
-        return res.json();
-      }),
+            queryInit(signal),
+          );
+          if (!res.ok) throw new Error((await res.json()).error);
+          return res.json();
+        },
+      ),
     enabled: exchange !== undefined && simulated !== undefined,
     // The bases are closed daily candles that change once a day; the
     // numerator (latest price) is passed live by the caller

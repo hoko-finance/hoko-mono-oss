@@ -18,6 +18,7 @@ import {
   layoutLimitText,
   suggestLayoutName,
 } from '@/lib/markets/layout-names';
+import { useMarketsTitle } from '@/lib/markets/window-title';
 import type { MarketsPopout } from './markets-chart';
 import { LayoutNameDialog } from './markets-layout-dialogs';
 import { useLayoutList } from './use-markets-layouts';
@@ -66,6 +67,7 @@ export function AccountPopout({
   /** Fixed; tests only */
   env?: MarketsLayoutsEnv;
 }) {
+  useMarketsTitle(t('markets-nav'));
   const docRef = useRef<(() => string) | null>(null);
   const { layouts, list } = useLayoutList(
     scope,

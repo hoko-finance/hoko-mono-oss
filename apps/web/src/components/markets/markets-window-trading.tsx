@@ -19,6 +19,7 @@ import { windowTradeKey } from '@/lib/markets/window-env';
 import { useWindowForm } from '@/lib/markets/window-form';
 import { parsePerpSymbol } from '@/lib/perp-format';
 import { usePerpInstrument } from '@/lib/perp-orders';
+import { alertEnvOf } from '@/lib/price-alerts/chart';
 import { AxisPlusButton } from '@/lib/vela/axis-plus-button';
 import {
   attachChartTrading,
@@ -37,6 +38,7 @@ import { type LineTip, LineTooltip } from '@/lib/vela/line-tooltip';
 import type { PickOrder } from '@/lib/vela/pick-orders';
 import type { PositionOneClickRisk } from '@/lib/vela/position-one-click';
 import type { PositionOrderEntry } from '@/lib/vela/position-order-menu';
+import { usePriceAlertTags } from '@/lib/vela/price-alert-tags';
 import type { HokoVelaProvider } from '@/lib/vela/provider';
 import {
   type QuickTradeForm,
@@ -67,6 +69,8 @@ export interface MarketsWindowTradingProps {
   onHandle: (chart: unknown, handle: WindowTradeHandle | null) => void;
   onDrawHline: (price: number) => void;
   onAddAlert: (price: number) => void;
+  /** Opens the edit dialog of one of the window's price alerts */
+  onEditAlert: (alertId: string) => void;
 }
 
 const EMPTY: never[] = [];
@@ -135,6 +139,7 @@ function WindowTrading({
   onHandle,
   onDrawHline,
   onAddAlert,
+  onEditAlert,
   form,
   leverageFailed,
   leverageUnset,
@@ -233,6 +238,14 @@ function WindowTrading({
   // after the new one's layout effect and would take the new handle away
   useLayoutEffect(() => () => onHandle(chart, null), [chart, onHandle]);
 
+  const { lines: alertLines, callbacks: alertTags } = usePriceAlertTags({
+    exchange,
+    env: alertEnvOf(simulated),
+    symbol,
+    tick,
+    onEdit: onEditAlert,
+  });
+
   // —— The pointer on this window's lines, and its right-click items ——
   const [tip, setTip] = useState<LineTip>();
   useEffect(
@@ -241,8 +254,9 @@ function WindowTrading({
         host: () => latest.current,
         locked: () => false,
         tooltip: setTip,
+        alerts: alertTags,
       }),
-    [cell, chart, key],
+    [cell, chart, key, alertTags],
   );
 
   // —— The layers ——
@@ -288,8 +302,12 @@ function WindowTrading({
   }, [key, overlay]);
   const { orderLines } = hosted;
   useEffect(() => {
-    pushOrderLines(key, { orderLines, colors, compactTags: compact });
-  }, [key, orderLines, colors, compact]);
+    pushOrderLines(
+      key,
+      { orderLines, colors, compactTags: compact },
+      alertLines,
+    );
+  }, [key, orderLines, colors, compact, alertLines]);
   /** On the way out: the next contract starts on an empty chart */
   const lastOverlay = useRef(overlay);
   lastOverlay.current = overlay;

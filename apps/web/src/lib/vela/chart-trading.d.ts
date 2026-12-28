@@ -66,6 +66,7 @@ export declare function pushOrderLines(key: string, p: {
     colors: ThemeColors;
     compactTags?: boolean | undefined;
 }, alerts?: readonly OrderLineDraw[]): void;
+export declare function attachAlertTags(box: HTMLElement, chartKey: string, alerts: AlertTagCallbacks, tooltip: Parameters<typeof attachOrderDrag>[2]['tooltip']): () => void;
 export declare function attachChartTrading(box: HTMLElement, chart: VelaChart, chartKey: string, opts: {
     host: () => ChartTradingHost;
     locked: () => boolean;

@@ -90,6 +90,22 @@ export const markets = {
     zh: '没有看到新窗口打开，可能被浏览器拦下了。请允许本站打开弹出窗口，再点一次。',
     en: 'The new window didn’t open; your browser may have blocked it. Allow pop-ups for this site, then try again.',
   },
+  // An installed app opened again: its windows that didn't come back (#2554)
+  'markets-restore-title': {
+    zh: '上次打开的行情窗口还有 {n} 个没恢复',
+    en: 'Markets windows not reopened yet: {n}',
+  },
+  'markets-restore-hint-chromium': {
+    zh: '浏览器拦下了自动打开，现在每点一次「恢复」只能打开一个。在浏览器的网站设置里，把本站的「弹出式窗口和重定向」设为允许，以后会自动恢复。',
+    en: 'Your browser blocked them, so each click on Reopen opens just one. In the browser’s site settings, allow “Pop-ups and redirects” for this site to have them reopen automatically.',
+  },
+  'markets-restore-hint': {
+    zh: '浏览器拦下了自动打开。如果浏览器设置里能允许本站打开弹出窗口，允许后会自动恢复。',
+    en: 'Your browser blocked them. If its settings let you allow pop-ups for this site, they’ll reopen automatically.',
+  },
+  'markets-restore-open': { zh: '恢复', en: 'Reopen' },
+  'markets-restore-opening': { zh: '正在打开…', en: 'Opening…' },
+  'markets-restore-dismiss': { zh: '不恢复', en: 'Don’t reopen' },
   'markets-layout-new': { zh: '新建空白布局', en: 'New blank layout' },
   'markets-layout-copy': { zh: '复制当前布局', en: 'Copy this layout' },
   'markets-layout-rename': { zh: '重命名', en: 'Rename' },
@@ -325,6 +341,8 @@ export const markets = {
     en: 'Add a key to search:',
   },
   'markets-search-turnover-24h': { zh: '24h 成交额', en: '24h turnover' },
+  'markets-stats-open-interest': { zh: '持仓量', en: 'Open interest' },
+  'markets-title-open-interest': { zh: '持仓 {v0}', en: 'OI {v0}' },
   'markets-search-key-move': { zh: '选择', en: 'Move' },
   'markets-search-key-open': { zh: '打开', en: 'Open' },
   'markets-search-key-tab': { zh: '切换类别', en: 'Switch category' },

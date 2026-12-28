@@ -370,6 +370,25 @@ describe('CME Globex (metals, energy)', () => {
       ['2026-12-24T00:00Z', '2026-12-24T18:45Z'],
     ]);
   });
+
+  test('2027: holidays trade their morning, the day after Thanksgiving is short (#2587)', () => {
+    // Independence Day observed, Monday 2027-07-05 (EDT): Sunday 18:00 →
+    // Monday 14:30, then Monday 18:00 on
+    const jul = utc('2027-07-04T12:00:00Z');
+    expect(show(ethWindows(gold(), jul, jul + 2 * DAY_MS))).toEqual([
+      ['2027-07-04T22:00Z', '2027-07-05T18:30Z'],
+      ['2027-07-05T22:00Z', '2027-07-06T12:00Z'],
+    ]);
+    // Juneteenth observed, Friday 2027-06-18: Thursday 18:00 → Friday 13:00
+    const jun = utc('2027-06-17T21:00:00Z');
+    expect(show(ethWindows(gold(), jun, jun + 2 * DAY_MS))).toEqual([
+      ['2027-06-17T22:00Z', '2027-06-18T17:00Z'],
+    ]);
+    // Friday 2027-11-26 stops at 14:45 (EST)
+    expect(onDay(rthWindows, gold(), '2027-11-26')).toEqual([
+      ['2027-11-26T14:30Z', '2027-11-26T19:45Z'],
+    ]);
+  });
 });
 
 describe('ICE Brent', () => {
@@ -410,6 +429,42 @@ describe('ICE Brent', () => {
     expect(onDay(rthWindows, bz, '2026-12-25')).toEqual([]);
   });
 
+  test('2027 half days (#2587)', () => {
+    const bz = spec('BZ');
+    const eth = (day: string) => {
+      const a = utc(`${day}T12:00:00Z`) - DAY_MS;
+      const all = show(ethWindows(bz, a, a + 2 * DAY_MS));
+      return all.filter(([, end]) => end?.startsWith(day));
+    };
+    // Memorial Day, a Monday: Sunday 18:00 → 13:30 New York (EDT)
+    expect(eth('2027-05-31')).toEqual([
+      ['2027-05-30T22:00Z', '2027-05-31T17:30Z'],
+    ]);
+    expect(onDay(rthWindows, bz, '2027-05-31')).toEqual([
+      ['2027-05-31T13:30Z', '2027-05-31T17:30Z'],
+    ]);
+    // Thanksgiving: 01:00 → 18:30 London (GMT)
+    expect(eth('2027-11-25')).toEqual([
+      ['2027-11-25T01:00Z', '2027-11-25T18:30Z'],
+    ]);
+    // Good Friday is shut
+    expect(eth('2027-03-26')).toEqual([]);
+  });
+
+  test('2027-12-24 stops at 08:00 New York: an ETH day with no RTH', () => {
+    const bz = spec('BZ');
+    expect(onDay(ethWindows, bz, '2027-12-24')).toEqual([
+      ['2027-12-24T01:00Z', '2027-12-24T13:00Z'],
+    ]);
+    expect(onDay(rthWindows, bz, '2027-12-24')).toEqual([]);
+    expect(sessionPhaseAt(bz, utc('2027-12-24T12:00:00Z'))).toBe('extended');
+    expect(sessionPhaseAt(bz, utc('2027-12-24T15:00:00Z'))).toBe('closed');
+    // Monday the 27th, a UK holiday, trades as usual
+    expect(onDay(rthWindows, bz, '2027-12-27')).toEqual([
+      ['2027-12-27T14:30Z', '2027-12-27T21:15Z'],
+    ]);
+  });
+
   test('every ICE half day has an RTH close, inside its ETH day', () => {
     const cal = spec('BZ').calendar;
     expect(Object.keys(cal.regular).sort()).toEqual(
@@ -419,6 +474,14 @@ describe('ICE Brent', () => {
       const eth = onDay(ethWindows, spec('BZ'), day);
       const [rth] = onDay(rthWindows, spec('BZ'), day);
       const last = eth[eth.length - 1];
+      // Listed as having no RTH: ICE stopped before it would open
+      if (cal.regular[day] === null) {
+        expect(rth).toBeUndefined();
+        expect(sessionPhaseAt(spec('BZ'), utc(`${day}T14:30:00Z`))).toBe(
+          'closed',
+        );
+        continue;
+      }
       expect(rth?.[1]).toBe(last?.[1]);
     }
   });
@@ -451,6 +514,23 @@ describe('OSE Nikkei 225', () => {
       ['2026-02-10T00:00Z', '2026-02-10T06:46Z'],
       ['2026-02-10T23:45Z', '2026-02-11T06:46Z'],
       ['2026-02-11T23:45Z', '2026-02-12T00:00Z'],
+    ]);
+  });
+
+  test('2027 (#2587): Golden Week trades, 2027-09-20 does not', () => {
+    // May 3rd–5th are holidays with holiday trading: all three day sessions
+    expect(onDay(rthWindows, nk(), '2027-05-02', 4)).toEqual([
+      ['2027-05-02T23:45Z', '2027-05-03T06:46Z'],
+      ['2027-05-03T23:45Z', '2027-05-04T06:46Z'],
+      ['2027-05-04T23:45Z', '2027-05-05T06:46Z'],
+      ['2027-05-05T23:45Z', '2027-05-06T00:00Z'],
+    ]);
+    // Monday 2027-09-20: JPX holds no holiday trading (a disaster-recovery
+    // test). Friday's night session, then nothing until Tuesday 08:45 JST
+    const fri = utc('2027-09-17T07:00:00Z');
+    expect(show(ethWindows(nk(), fri, fri + 4 * DAY_MS))).toEqual([
+      ['2027-09-17T08:00Z', '2027-09-17T21:01Z'],
+      ['2027-09-20T23:45Z', '2027-09-21T06:46Z'],
     ]);
   });
 });
@@ -533,16 +613,28 @@ describe('calendars', () => {
 });
 
 describe('#1938 review: a listed day past `through` still applies', () => {
-  test('ICE Brent: 2027-01-01 is listed (covered through 2026) — closed; unlisted 2027 days fall back to weekends-only', () => {
-    const brent = spec('BZ');
-    expect(brent.calendar.through).toBe(2026);
+  test('covered through 2026 with 2027-01-01 listed: that day is closed, other 2027 days are weekends-only', () => {
+    // ICE Brent's table as it stood in #1938, before 2027 was filled in
+    const now = spec('BZ');
+    const until2026 = (d: string) => d <= '2027-01-01';
+    const brent: TradFiSession = {
+      ...now,
+      calendar: {
+        ...now.calendar,
+        through: 2026,
+        holidays: now.calendar.holidays.filter(until2026),
+        extended: Object.fromEntries(
+          Object.entries(now.calendar.extended).filter(([d]) => until2026(d)),
+        ),
+      },
+    };
     expect(brent.calendar.holidays).toContain('2027-01-01');
     // The comment's case: New Year's Day returned 01:00–23:00Z
     expect(onDay(ethWindows, brent, '2027-01-01')).toEqual([]);
     // An unlisted weekday of 2027 is still a normal session (holidays not
     // known yet, the same as before)…
     expect(onDay(ethWindows, brent, '2027-01-04')).not.toEqual([]);
-    // …including 2027's Good Friday, which the table doesn't list yet
+    // …including 2027's Good Friday, which that table didn't list
     expect(onDay(ethWindows, brent, '2027-03-26')).not.toEqual([]);
     // Inside coverage nothing changed: New Year's Day 2026 closed, the day
     // after open

@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { Candle } from '@hoko/schemas';
-import { fetchDailyForPeriods, periodChanges } from './perp-period-changes';
+import { resetDirectCandles } from './direct-candles';
+import {
+  fetchDailyForPeriods,
+  fetchPerpDaily,
+  periodChanges,
+} from './perp-period-changes';
 
 /**
  * Period changes on the small-screen chart page (#609). Locks down two things:
@@ -85,5 +90,43 @@ describe('fetchDailyForPeriods', () => {
     });
     expect(rows).toHaveLength(50);
     expect(n).toBe(2);
+  });
+});
+
+describe('fetchPerpDaily (#2602)', () => {
+  test('only the latest page asks the api; the older ones go to the exchange', async () => {
+    resetDirectCandles();
+    const all = daily(270);
+    const row = (c: Candle) => [
+      String(c.ts),
+      c.open,
+      c.high,
+      c.low,
+      c.close,
+      c.volume,
+    ];
+    const api: (number | undefined)[] = [];
+    const direct: string[] = [];
+    const out = await fetchPerpDaily(
+      { exchange: 'bitget', simulated: false, symbol: 'BTC-USDT-PERP' },
+      async ({ before }) => {
+        api.push(before);
+        return all.slice(-90);
+      },
+      {
+        pacer: { turn: async () => {}, pause: async () => {} },
+        fetch: (async (url: string) => {
+          direct.push(url);
+          // endTime counts close times: `before - 1 + one interval`
+          const before =
+            Number(new URL(url).searchParams.get('endTime')) + 1 - D;
+          const rows = all.filter((c) => c.ts < before).slice(-90);
+          return Response.json({ code: '00000', data: rows.map(row) });
+        }) as unknown as typeof fetch,
+      },
+    );
+    expect(api).toEqual([undefined]);
+    expect(direct).toHaveLength(2);
+    expect(out.map((c) => c.ts)).toEqual(all.map((c) => c.ts));
   });
 });

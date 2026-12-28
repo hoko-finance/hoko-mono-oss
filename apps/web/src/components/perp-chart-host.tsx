@@ -168,9 +168,9 @@ const NO_WHOS: ReadonlySet<string> = new Set();
  * first two. Shared by the basic chart (wide screen and small-screen chart
  * page) and wide-screen TradingView, with the same query keys and cache.
  *
- * Fills are read from the exchange, not the local order table — local rows
- * hold the order price rather than the fill price and would plot a wrong
- * point (see the comment on the server's listPerpFills).
+ * Fills come from the server's fill table (listPerpChartFills), not from
+ * order rows: those hold the order price rather than the fill price and
+ * would plot a wrong point.
  */
 export function useChartOverlayData(
   exchange: ExchangeId | undefined,

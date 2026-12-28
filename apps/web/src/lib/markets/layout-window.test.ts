@@ -3,6 +3,7 @@ import { setupDom } from '../../test/dom';
 import {
   canOpenLayoutWindow,
   openLayoutWindow,
+  openPopup,
   reportLayoutWindow,
 } from './layout-window';
 
@@ -92,6 +93,28 @@ describe('in a browser', () => {
     expect(features.split(',')).toContain('noopener');
     claim(A, null);
     expect(await Promise.all(results)).toEqual(['opened', 'opened']);
+  });
+
+  // Told by the address: it is recorded and comes back with the app (#2554)
+  test('from an installed app’s window: marked as one of its windows', () => {
+    spies.push(
+      spyOn(window, 'matchMedia').mockReturnValue({
+        matches: true,
+      } as MediaQueryList),
+    );
+    openPopup(A, { x: -900, y: 40, w: 1300, h: 900 });
+    expect(open.mock.calls[0]?.slice(0, 2)).toEqual([
+      `/markets?solo=app&layout=${A}`,
+      '_blank',
+    ]);
+    expect(String(open.mock.calls[0]?.[2]).split(',')).toEqual([
+      'noopener',
+      'popup',
+      'width=1300',
+      'height=900',
+      'left=-900',
+      'top=40',
+    ]);
   });
 
   // Asked for after an `await`, Safari takes the popup for an unwanted one

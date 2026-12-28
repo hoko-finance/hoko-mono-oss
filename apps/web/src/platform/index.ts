@@ -381,6 +381,11 @@ export function isPopoutWindow(): boolean {
   return desktopBridge()?.windowRole === 'popout';
 }
 
+/** The desktop app's own window, not one opened from 「行情」 */
+export function isDesktopMainWindow(): boolean {
+  return getPlatform() === 'electron' && isPrimaryAppWindow();
+}
+
 /** The shell can open a 「行情」 chart in a window of its own (#2338) */
 export function canOpenChartWindow(): boolean {
   return typeof desktopBridge()?.openChartWindow === 'function';

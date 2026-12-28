@@ -1,6 +1,7 @@
 import type { PerpContract } from '@hoko/schemas';
 import { useSyncExternalStore } from 'react';
 import type { HokoDesktopTrayTick } from '../platform';
+import { fmtPct } from './perp-format';
 import { fmtPrice } from './price-format';
 
 /**
@@ -77,8 +78,9 @@ export function pickTrayRow(
 
 /**
  * The text for the shell: the base coin (as the strip's chips) and the
- * last price at the contract's tick. null when there's nothing honest to
- * show (no row, an unparseable price)
+ * last price at the contract's tick, with the 24h change as the strip has
+ * it. null when there's nothing honest to show (no row, an unparseable
+ * price)
  */
 export function trayTickOf(
   row: PerpContract | null,
@@ -86,5 +88,8 @@ export function trayTickOf(
   if (!row) return null;
   const price = fmtPrice(row.last, row.tickSize);
   if (price === '—') return null;
-  return { symbol: row.base, price };
+  const change = fmtPct(row.change24hPct);
+  return change === '—'
+    ? { symbol: row.base, price }
+    : { symbol: row.base, price, change };
 }

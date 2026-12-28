@@ -1,5 +1,9 @@
 import type { ExchangeId } from '@hoko/schemas';
-import { fetchErrorCause, PreWriteTimeoutError } from './errors';
+import {
+  fetchErrorCause,
+  PreWriteRateLimitError,
+  PreWriteTimeoutError,
+} from './errors';
 
 /**
  * Shared deadline for the read-only pre-reads a write (place / amend / set
@@ -97,6 +101,19 @@ export function preWriteTimeoutError(
     `${exchange} pre-write read timed out after ${pre.timeoutMs}ms: ${path}`,
     pre.timeoutMs,
     cause === undefined ? undefined : { cause: fetchErrorCause(cause) },
+  );
+}
+
+/** A pre-read answered 429: nothing was sent (see PreWriteRateLimitError) */
+export function preWriteRateLimitError(
+  exchange: ExchangeId,
+  pre: PreWriteReads,
+  path: string,
+): PreWriteRateLimitError {
+  return new PreWriteRateLimitError(
+    exchange,
+    `${exchange} rate limited before the write was sent: ${path}`,
+    pre.timeoutMs,
   );
 }
 

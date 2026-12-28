@@ -1,5 +1,11 @@
-import { describe, expect, test } from 'bun:test';
-import { BitgetPrivateTradingClient } from './rest-private';
+import { beforeEach, describe, expect, test } from 'bun:test';
+import {
+  BitgetPrivateTradingClient,
+  resetBitgetAccountCaches,
+} from './rest-private';
+
+// Before, not after: other files' clients leave this key's mode known
+beforeEach(resetBitgetAccountCaches);
 
 /**
  * #217: Bitget perp trading eligibility. The criterion is the same

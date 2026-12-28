@@ -9,6 +9,7 @@ import { HOST } from './host-edition';
 // index.css (winning by specificity, not by order)
 import './index.css';
 import { installPreloadErrorReload } from './lib/preload-error-reload';
+import { resumeLastPage } from './lib/resume-page';
 import { initTelemetry } from './lib/telemetry';
 import { hideLaunchScreen, initNativeShell } from './platform';
 import { Providers } from './providers';
@@ -18,6 +19,11 @@ import { Providers } from './providers';
 // during first-screen rendering would go uncaught. A no-op when
 // POSTHOG_PROJECT_TOKEN isn't configured
 initTelemetry();
+
+// An installed app opens on the page it was quit on (#2560). Before the boot
+// hook below, which may take parameters off the address: one that came with
+// any isn't a plain launch
+resumeLastPage(HOST.editionDesktopNav.map((item) => item.to));
 
 // The edition seam's boot hook: things like reading URL params that must
 // happen before routing (and the OAuth full-page redirect); a no-op in the

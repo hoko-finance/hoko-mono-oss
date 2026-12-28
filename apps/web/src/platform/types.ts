@@ -282,6 +282,8 @@ export interface HokoDesktopChart {
 export interface HokoDesktopTrayTick {
   symbol: string;
   price: string;
+  /** Over 24h, `+1.20%`; shells up to 0.5.1 leave it out */
+  change?: string;
 }
 
 export interface HokoDesktopShortcutState {

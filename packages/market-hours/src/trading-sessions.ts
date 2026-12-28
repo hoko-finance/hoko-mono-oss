@@ -370,8 +370,8 @@ export type SessionKind = 'regular' | 'extended' | 'overnight';
 
 /**
  * The spans (minutes, see `parseTvHours`) of the session that ends on civil
- * day `day` in the spec's zone; `null` = no session that day (weekend or
- * holiday).
+ * day `day` in the spec's zone; `null` = no session that day (weekend,
+ * holiday, or a day the calendar gives no hours for this kind).
  */
 export function segmentsOn(
   spec: TradFiSession,
@@ -390,13 +390,14 @@ export function segmentsOn(
   // A day the calendar lists is known, whatever its coverage says
   // (#1938 review): `through` marks how far the *unlisted* days are known
   // to be ordinary, not a cut-off for the listed ones. ICE Brent's table
-  // is complete through 2026 yet already names 2027-01-01 (TradingView
+  // was complete through 2026 and already named 2027-01-01 (TradingView
   // publishes the first holiday of a year early); dropping it opened a
   // full New Year's Day session the exchange won't hold. Days past
   // `through` that aren't listed still fall back to weekends-only
   const key = dayKeyOf(day);
   if (holidaysOf(cal).has(key)) return null;
   const odd = cal[kind][key];
+  if (odd === null) return null;
   if (odd) return parseTvHours(odd);
   return parseTvHours(hoursOn(spec[kind], day));
 }
@@ -432,7 +433,7 @@ export function allHours(spec: TradFiSession): string[] {
     ...eras.flatMap((e) => Object.values(e.weekdays ?? {})),
     ...Object.values(spec.calendar.regular),
     ...Object.values(spec.calendar.extended),
-  ];
+  ].filter((h) => h !== null);
 }
 
 const lookbacks = new WeakMap<TradFiSession, number>();

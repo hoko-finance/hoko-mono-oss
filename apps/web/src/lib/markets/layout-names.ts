@@ -20,6 +20,8 @@ const DEFAULT_PARAM = 'default';
 
 /** Marks the address of a window opened just for its charts (`isSolo`) */
 const SOLO_PARAM = 'solo';
+/** Its value when an installed app's window opened it (`isAppSolo`) */
+const SOLO_APP = 'app';
 
 /**
  * A window opened for a layout (「在新窗口打开」) shows the charts and
@@ -29,8 +31,22 @@ const SOLO_PARAM = 'solo';
 export function isSolo(search: URLSearchParams): boolean {
   return search.has(SOLO_PARAM);
 }
-export function soloLayoutSearch(id: string | null): URLSearchParams {
-  return withLayout(new URLSearchParams({ [SOLO_PARAM]: '1' }), id);
+export function soloLayoutSearch(
+  id: string | null,
+  fromApp = false,
+): URLSearchParams {
+  return withLayout(
+    new URLSearchParams({ [SOLO_PARAM]: fromApp ? SOLO_APP : '1' }),
+    id,
+  );
+}
+/**
+ * One of an installed web app's windows, to be reopened with it
+ * (window-restore.ts). Told by the address: `display-mode` is only known to
+ * say so in Chromium's popup windows
+ */
+export function isAppSolo(search: URLSearchParams): boolean {
+  return search.get(SOLO_PARAM) === SOLO_APP;
 }
 
 /**

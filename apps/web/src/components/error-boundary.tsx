@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { t } from '@/i18n';
 import { isReloadingForStaleChunk } from '@/lib/preload-error-reload';
+import { forgetLastPage } from '@/lib/resume-page';
 import { captureError } from '@/lib/telemetry';
 
 /**
@@ -38,6 +39,7 @@ export class ErrorBoundary extends Component<Props, State> {
     // (lib/preload-error-reload.ts): this error comes from the intercepted
     // import resolving to undefined; the page is about to change, don't report
     if (isReloadingForStaleChunk()) return;
+    forgetLastPage();
     captureError(error, {
       source: 'react',
       // The component stack is the only clue for this kind of error to tell

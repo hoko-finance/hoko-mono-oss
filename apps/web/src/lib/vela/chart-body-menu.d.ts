@@ -11,6 +11,7 @@ export interface MenuItem {
 export declare const RESET_VIEW_ID = "reset-view";
 export declare const REMOVE_DRAWINGS_ID = "remove-drawings";
 export declare const REMOVE_INDICATORS_ID = "remove-indicators";
+export declare const FVG_ACTION = "hoko-fvg-";
 export declare const TOGGLE_PREFIX = "hoko-toggle:";
 export interface BodyMenuToggle {
     id: string;

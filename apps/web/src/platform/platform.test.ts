@@ -13,6 +13,7 @@ import {
   hasTrayPrice,
   hideLaunchScreen,
   initNativeShell,
+  isDesktopMainWindow,
   isPopoutWindow,
   isPrimaryAppWindow,
   loginMethods,
@@ -324,6 +325,16 @@ describe('desktop windows (#2338)', () => {
     window.hokoDesktop = { platform: 'electron', windowRole: 'popout' };
     expect(isPrimaryAppWindow()).toBe(false);
     expect(isPopoutWindow()).toBe(true);
+  });
+
+  test('the desktop main window: neither a browser tab nor a popped-out one', () => {
+    expect(isDesktopMainWindow()).toBe(false);
+    window.hokoDesktop = { platform: 'electron' };
+    expect(isDesktopMainWindow()).toBe(true);
+    window.hokoDesktop = { platform: 'electron', windowRole: 'main' };
+    expect(isDesktopMainWindow()).toBe(true);
+    window.hokoDesktop = { platform: 'electron', windowRole: 'popout' };
+    expect(isDesktopMainWindow()).toBe(false);
   });
 
   test('a mobile build ignores a stray desktop marker', () => {

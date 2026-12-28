@@ -26,6 +26,7 @@ import {
 } from '@luxalgo/vela/workspace';
 import { Settings2 } from 'lucide-react';
 import {
+  Fragment,
   lazy,
   type ReactNode,
   type RefObject,
@@ -43,7 +44,9 @@ import { toast } from 'react-toastify';
 import { ActionHint } from '@/components/hint';
 import { MarketsAccountSelect } from '@/components/markets/markets-account-select';
 import { MarketsActivity } from '@/components/markets/markets-activity';
+import { MarketsSymbolStats } from '@/components/markets/markets-symbol-stats';
 import { MarketsTradeButton } from '@/components/markets/markets-topbar-controls';
+import { MarketsWindowAlerts } from '@/components/markets/markets-window-alerts';
 import type { WindowTradeHandle } from '@/components/markets/markets-window-trading';
 import { ChartLayoutSelect } from '@/components/perp-chart-layout-select';
 import {
@@ -188,6 +191,7 @@ import {
   MagnetSnapRow,
 } from '@/lib/vela/drawing-toolbar-extras';
 import { markChartEscPassthrough } from '@/lib/vela/esc-passthrough';
+import { FvgContextMenu } from '@/lib/vela/fvg-menu';
 import {
   HIDE_KEY_ID,
   registerHideKey,
@@ -2647,6 +2651,30 @@ export function MarketsChart(props: MarketsChartProps) {
             cursorSlot.el,
           )
         : null}
+      {/* Each window's 24h figures under its status line, the active one's
+          also in the page title. Before the favorites bar, which keeps
+          clear of the line */}
+      {wsState
+        ? cellIds.map((id) => {
+            const cell = wsState.cell(id);
+            const sym = cell?.chart.market.symbol;
+            const m = parseMarketsSymbol(sym);
+            if (!cell || !m) return null;
+            return (
+              <MarketsSymbolStats
+                key={`${id}|${sym}`}
+                cell={cell}
+                venue={m.exchange}
+                own={isOwnVenue(m.exchange) ? m.exchange : undefined}
+                symbol={m.symbol}
+                simulated={isDemoSymbol(sym)}
+                tick={tickOfSymbol(sym)}
+                active={id === activeId}
+                settled={shown[id] === sym}
+              />
+            );
+          })
+        : null}
       {/* Favorite drawing tools, arming them on the active window */}
       {activeCell && favoritesBarOn ? (
         <DrawingFavoritesBar
@@ -2692,6 +2720,10 @@ export function MarketsChart(props: MarketsChartProps) {
           position={positionMenu}
         />
       ) : null}
+      {/* An FVG's own right-click menu (#2578) */}
+      {wsState && box ? (
+        <FvgContextMenu ws={wsState} box={box} refocus={refocus} />
+      ) : null}
       {/* A position drawing's order button on its floating bar (#2077) */}
       {wsState && box ? (
         <PositionOrderBarMenu
@@ -2735,8 +2767,8 @@ export function MarketsChart(props: MarketsChartProps) {
         envs[ex]?.accountId ? <VenueStream key={ex} exchange={ex} /> : null,
       )}
       {/* Every window: its trading when its venue has an account to trade on
-          (markets-window-trading.tsx, the price axis ⊕ included), else only
-          the ⊕ (#1053) with the line and the alert */}
+          (markets-window-trading.tsx, the price axis ⊕ included), else the ⊕
+          (#1053) with the line and the alert, and its price alerts */}
       {wsState
         ? cellIds.map((id) => {
             const cell = wsState.cell(id);
@@ -2760,6 +2792,14 @@ export function MarketsChart(props: MarketsChartProps) {
             const onAddAlert = (price: number) => {
               const c = wsRef.current?.cell(id)?.chart;
               if (c) openAlertRef.current(price, c);
+            };
+            const onEditAlert = (alertId: string) => {
+              const tf = fromVelaTf(cell.chart.market.timeframe ?? '');
+              setAlertRequest({
+                request: { mode: 'edit', id: alertId },
+                tick,
+                timeframe: tf.ok ? tf.spec.tf : undefined,
+              });
             };
             const own = m && isOwnVenue(m.exchange) ? m.exchange : undefined;
             const env = own ? envs[own] : undefined;
@@ -2797,23 +2837,39 @@ export function MarketsChart(props: MarketsChartProps) {
                     onHandle={setTradeHandle}
                     onDrawHline={onDrawHline}
                     onAddAlert={onAddAlert}
+                    onEditAlert={onEditAlert}
                   />
                 </Suspense>
               );
             }
             return (
-              <AxisPlusButton
-                key={id}
-                chartKey={id}
-                geometryOf={(key) => plotGeometryIn(cellHostOf(key)())}
-                orders={false}
-                refPrice={() => undefined}
-                tick={tick}
-                touchSource={cell.chart.renderer}
-                onPick={() => {}}
-                onDrawHline={onDrawHline}
-                {...(own ? { onAddAlert } : {})}
-              />
+              <Fragment key={id}>
+                <AxisPlusButton
+                  chartKey={id}
+                  geometryOf={(key) => plotGeometryIn(cellHostOf(key)())}
+                  orders={false}
+                  refPrice={() => undefined}
+                  tick={tick}
+                  touchSource={cell.chart.renderer}
+                  onPick={() => {}}
+                  onDrawHline={onDrawHline}
+                  {...(own ? { onAddAlert } : {})}
+                />
+                {/* Only watched, but its alerts show all the same. Not while
+                    a window that trades is between two contracts */}
+                {m && own && !env?.accountId && shown[id] === sym ? (
+                  <MarketsWindowAlerts
+                    key={`${own}|${isDemoSymbol(sym)}|${m.symbol}`}
+                    cell={cell}
+                    exchange={own}
+                    simulated={isDemoSymbol(sym)}
+                    symbol={m.symbol}
+                    tick={tick}
+                    colors={colors}
+                    onEditAlert={onEditAlert}
+                  />
+                ) : null}
+              </Fragment>
             );
           })
         : null}
@@ -2896,8 +2952,8 @@ export function MarketsChart(props: MarketsChartProps) {
                 </>
               ) : null}
               {/* The account's price alerts, the active window's contract
-                  first (the perps chart's panel; a row opens the perps page,
-                  where the alert is drawn) */}
+                  first (the perps chart's panel; a row opens the perps page
+                  on the alert) */}
               <PriceAlertPanelButton
                 boxed
                 current={

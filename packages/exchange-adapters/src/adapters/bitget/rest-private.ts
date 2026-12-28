@@ -45,6 +45,7 @@ import {
 import {
   assertPreWriteOpen,
   type PreWriteReads,
+  preWriteRateLimitError,
   preWriteReadSignal,
   preWriteReads,
   preWriteTimeoutError,
@@ -245,6 +246,10 @@ export interface BitgetAccountSettings {
    * exchange say so itself.
    */
   accountMode?: string | null;
+  /** `one_way_mode` (net) / `hedge_mode` */
+  holdMode?: string | null;
+  /** The whole account's instrument settings, one row per pair and mode */
+  symbolConfigList?: BitgetSymbolConfig[] | null;
 }
 
 /**
@@ -795,11 +800,15 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
    * it throws PreWriteTimeoutError (both waiting for headers and reading the
    * body count). Without it, behavior is as before — pure read paths' timeouts
    * are still decided by the caller via signal.
+   *
+   * `base` replaces the client's own signal: only for a read shared between
+   * clients (readSettings), which no single caller may cut off.
    */
   private async get<T>(
     path: string,
     params?: Record<string, string>,
     pre?: PreWriteReads,
+    base: AbortSignal | undefined = this.signal,
   ): Promise<T> {
     const qs = params ? `?${new URLSearchParams(params)}` : '';
     const pathWithQuery = `${path}${qs}`;
@@ -814,7 +823,7 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
           undefined,
           this.broker,
         ),
-        signal: preWriteReadSignal(this.signal, pre), // Audit L25 / #555
+        signal: preWriteReadSignal(base, pre), // Audit L25 / #555
         // Signed headers don't follow redirects (#677; reason in OKX get)
         redirect: 'error',
       });
@@ -824,8 +833,10 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
       }
       throw bitgetRequestError(path, cause);
     }
-    if (res.status === 429)
+    if (res.status === 429) {
+      if (pre) throw preWriteRateLimitError('bitget', pre, path);
       throw new RateLimitError('bitget', `bitget rate limited: ${path}`);
+    }
 
     // On failure HTTP is mostly 400/401, with the body still a standard
     // envelope (code/msg).
@@ -838,7 +849,7 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
       return null;
     })) as BitgetEnvelope<T> | null;
     const failure = bitgetResponseError(res.status, body, path);
-    if (failure) throw failure;
+    if (failure) throw this.noteFailure(failure);
     return (body as BitgetEnvelope<T>).data; // No failure ⇒ body is non-null
   }
 
@@ -889,16 +900,119 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
       .json()
       .catch(() => null)) as BitgetEnvelope<T> | null;
     const failure = bitgetResponseError(res.status, body, path);
-    if (failure) throw failure;
+    if (failure) throw this.noteFailure(failure);
     return (body as BitgetEnvelope<T>).data;
+  }
+
+  /** Bucket of the module-level caches: endpoint, environment and key */
+  private get accountCacheKey(): string {
+    const env = this.credentials.simulated ? 'demo' : 'live';
+    return `${this.baseUrl}|${env}:${this.credentialCacheId}`;
+  }
+
+  /**
+   * 40084 = the account is classic now, whatever utaCache still says: forget
+   * it so the next call probes
+   */
+  private noteFailure<E extends Error>(failure: E): E {
+    if (
+      failure instanceof ExchangeUnavailableError &&
+      failure.raw?.code === CLASSIC_ACCOUNT_CODE
+    )
+      utaCache.delete(this.accountCacheKey);
+    return failure;
+  }
+
+  /**
+   * `account/settings`, one request for everyone asking at the same moment
+   * (#2598).
+   *
+   * The endpoint allows 20 requests / s per account, and one answer holds the
+   * account mode, the position mode and every contract's leverage. Each
+   * private call used to send its own (a client is created per request, and
+   * each first probes the mode; reading one contract's leverage took three),
+   * so a few chart windows opening together used up the quota, and the
+   * position / TP/SL sync, which probes too, failed with them.
+   *
+   * No result is kept here: leverage must read "what it is now". A read is
+   * joined only while in flight and young (SETTINGS_JOIN_MS), so one stuck
+   * request can't hold up later callers, and `setLeverage` drops it so nobody
+   * joins a read from before the change. The two modes it carries are kept
+   * for the callers that accept a few minutes' delay.
+   *
+   * The shared request obeys no single caller's signal; each caller stops
+   * waiting by its own (client signal / pre-write deadline).
+   */
+  private async readSettings(
+    pre?: PreWriteReads,
+  ): Promise<BitgetAccountSettings | null> {
+    const key = this.accountCacheKey;
+    const now = Date.now();
+    let entry = settingsInflight.get(key);
+    if (!entry || now - entry.at >= SETTINGS_JOIN_MS) {
+      const read = this.get<BitgetAccountSettings | null>(
+        ACCOUNT_SETTINGS_PATH,
+        undefined,
+        undefined,
+        AbortSignal.timeout(SHARED_READ_TIMEOUT_MS),
+      ).then((settings) => {
+        const exp = Date.now() + ACCOUNT_MODE_TTL_MS;
+        if (settings?.accountMode !== 'classic')
+          setBounded(utaCache, key, { exp });
+        if (settings?.holdMode)
+          setBounded(holdModeCache, key, { exp, mode: settings.holdMode });
+        return settings;
+      });
+      const created = { at: now, read };
+      entry = created;
+      settingsInflight.set(key, created);
+      const done = () => {
+        if (settingsInflight.get(key) === created) settingsInflight.delete(key);
+      };
+      // Also keeps a failure nobody is left waiting for from being unhandled
+      read.then(done, done);
+    }
+    try {
+      return await this.until(entry.read, ACCOUNT_SETTINGS_PATH, pre);
+    } catch (err) {
+      if (pre && err instanceof RateLimitError)
+        throw preWriteRateLimitError('bitget', pre, ACCOUNT_SETTINGS_PATH);
+      throw err;
+    }
+  }
+
+  /** Waits for a shared read, but no longer than this caller's own signals */
+  private until<T>(
+    read: Promise<T>,
+    path: string,
+    pre: PreWriteReads | undefined,
+  ): Promise<T> {
+    const signal = preWriteReadSignal(this.signal, pre);
+    if (!signal) return read;
+    return new Promise<T>((resolve, reject) => {
+      const stop = () =>
+        reject(
+          pre?.signal.aborted
+            ? preWriteTimeoutError('bitget', pre, path, signal.reason)
+            : bitgetRequestError(path, signal.reason),
+        );
+      if (signal.aborted) return stop();
+      signal.addEventListener('abort', stop, { once: true });
+      const off = () => signal.removeEventListener('abort', stop);
+      read.then(resolve, reject).then(off, off);
+    });
   }
 
   /**
    * Account mode probe, memoized per client instance: verifyCredentials and
    * getBalances are called concurrently in the same poll and share this one
    * in-flight Promise, so each client makes only one extra request.
-   * Not cached process-wide: after the user upgrades to UTA it corrects
-   * itself automatically on the next round.
+   *
+   * Process-wide only "it is UTA" is kept, for ACCOUNT_MODE_TTL_MS (#2598):
+   * every private call probes first, and that alone took most of the
+   * endpoint's quota. "Classic" and failures aren't, so an account upgraded to
+   * UTA still corrects itself on the next round; one switched back to classic
+   * is told so by the exchange (40084), which drops the entry (noteFailure).
    */
   private modeProbe?: Promise<AccountMode>;
   /**
@@ -908,11 +1022,19 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
   private rawMode?: string;
 
   private accountMode(pre?: PreWriteReads): Promise<AccountMode> {
-    this.modeProbe ??= this.get<BitgetAccountSettings | null>(
-      ACCOUNT_SETTINGS_PATH,
-      undefined,
-      pre,
-    ).then(
+    if (!this.modeProbe) {
+      const known = utaCache.get(this.accountCacheKey);
+      if (known && known.exp > Date.now())
+        this.modeProbe = Promise.resolve('uta');
+    }
+    return this.modeProbe ?? this.probeMode(this.readSettings(pre));
+  }
+
+  /** The account mode by this read of settings, memoized on the instance */
+  private probeMode(
+    read: Promise<BitgetAccountSettings | null>,
+  ): Promise<AccountMode> {
+    const probe: Promise<AccountMode> = read.then(
       // If it succeeds, the exchange's self-reported accountMode wins; a
       // missing field is treated as UTA — "a classic account succeeding on
       // this endpoint without reporting classic" doesn't exist (it would be
@@ -932,13 +1054,15 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
         // Being cut off by a write's pre-read deadline (#555) isn't a
         // conclusion of "mode can't be probed"; don't memoize this failure on
         // the instance, and let the next caller probe again
-        if (err instanceof PreWriteTimeoutError) this.modeProbe = undefined;
+        if (err instanceof PreWriteTimeoutError && this.modeProbe === probe)
+          this.modeProbe = undefined;
         // Auth failure / network problem: let the caller classify it as is;
         // don't misjudge it as a classic account
         throw err;
       },
     );
-    return this.modeProbe;
+    this.modeProbe = probe;
+    return probe;
   }
 
   // ---------- Credential verification (binding flow P0) ----------
@@ -949,7 +1073,8 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
       // doesn't distinguish keys: after the account upgrades to UTA, old keys
       // created before the upgrade are judged uta too. A key's own nature
       // depends on whether v3 can report its permissions.
-      let mode = await this.accountMode();
+      // Asked anew, not from utaCache: binding must see the account as it is
+      let mode = await this.probeMode(this.readSettings());
       let path = mode === 'uta' ? UTA_INFO_PATH : CLASSIC_INFO_PATH;
       let info = await this.get<BitgetAccountInfo>(path);
 
@@ -1110,18 +1235,15 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
    */
   private async ensureUta(pre?: PreWriteReads): Promise<void> {
     if ((await this.accountMode(pre)) !== 'uta') {
-      throw new InvalidOrderError(
-        'bitget',
-        'ACCOUNT_MODE_UNSUPPORTED',
-        'bitget classic account: v3 trading requires UTA (unified account)',
-      );
+      throw utaRequired();
     }
   }
 
   /**
    * Perp taker fee rate (Issue #697): `GET /api/v3/account/all-fee-rate`,
-   * category + symbol (USDT-FUTURES / USDC-FUTURES, the same mapping as
-   * orders); returns an array, taking the row for the symbol.
+   * the category's whole table (USDT-FUTURES / USDC-FUTURES, the same
+   * mapping as orders), taking the row for the symbol; one symbol is asked
+   * for only when the table lacks it.
    *
    * **Not the per-pair `/api/v3/account/fee-rate`**: it's more direct in the
    * docs, but on demo trading it returns 40404 "Request URL NOT FOUND" in
@@ -1136,19 +1258,53 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
   async getTakerFeeRate(ref: InstrumentRef): Promise<number | undefined> {
     if (ref.marketType !== 'perp') return undefined;
     const symbol = perpSymbolToBitget(ref.symbol);
-    const rows = await this.get<
-      { symbol?: string | null; takerFeeRate?: string | null }[] | null
-    >('/api/v3/account/all-fee-rate', {
-      category: perpSymbolToBitgetCategory(ref.symbol),
-      symbol,
-    });
-    const raw = (rows ?? []).find((r) => r.symbol === symbol)?.takerFeeRate;
+    const category = perpSymbolToBitgetCategory(ref.symbol);
+    const raw =
+      (await this.takerFeeTable(category)).get(symbol) ??
+      // Not in the table (listed since, or a table the exchange cut short)
+      (await this.takerFeeRows({ category, symbol })).get(symbol);
     // An empty string is "unreadable" too: `Number('')` is 0 and would read
     // as a zero rate
     if (typeof raw !== 'string' || raw.trim() === '') return undefined;
     const rate = Number(raw);
     if (!Number.isFinite(rate)) return undefined;
     return Math.max(0, rate);
+  }
+
+  /**
+   * Every rate of a category in one request: the endpoint allows 3 / s, and
+   * asking per contract ran out of it at the fourth chart (#2598). Requests
+   * at the same moment share it; a failure isn't kept
+   */
+  private async takerFeeTable(category: string): Promise<Map<string, string>> {
+    const key = `${this.accountCacheKey}|${category}`;
+    const hit = takerFeeTables.get(key);
+    if (hit && hit.exp > Date.now()) return hit.rates;
+    const rates = this.takerFeeRows({ category });
+    const entry = { exp: Date.now() + TAKER_FEE_TABLE_TTL_MS, rates };
+    setBounded(takerFeeTables, key, entry);
+    rates.catch(() => {
+      if (takerFeeTables.get(key) === entry) takerFeeTables.delete(key);
+    });
+    return rates;
+  }
+
+  private async takerFeeRows(
+    query: Record<string, string>,
+  ): Promise<Map<string, string>> {
+    const rows = await this.get<
+      { symbol?: string | null; takerFeeRate?: string | null }[] | null
+    >(
+      '/api/v3/account/all-fee-rate',
+      query,
+      undefined,
+      AbortSignal.timeout(SHARED_READ_TIMEOUT_MS),
+    );
+    const out = new Map<string, string>();
+    for (const r of rows ?? [])
+      if (r.symbol && typeof r.takerFeeRate === 'string')
+        out.set(r.symbol, r.takerFeeRate);
+    return out;
   }
 
   /**
@@ -1189,40 +1345,23 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
    * created and discarded per request, so caching on the instance would be
    * no cache at all.
    *
-   * `opts.bypassCache`: trading paths like ordering / resolvePosSide use the
-   * default cached path — account mode staying put for a few minutes doesn't
-   * matter, and the risk traded for saving a request is small. But the read
-   * path of the leverage info panel (getLeverage) can't tolerate those few
-   * minutes: opening the dialog right after switching position mode is a
-   * real sequence of actions, and what's read must be "what it is now"; see
-   * the getLeverage call site. A hit still writes back to the cache for
-   * other callers' benefit.
+   * For the trading paths (ordering / resolvePosSide): the mode staying put
+   * for a few minutes doesn't matter, and the risk traded for saving a
+   * request is small. The leverage panel can't tolerate those minutes and
+   * reads the mode off its own fresh settings (getLeverage).
    */
   private async holdMode(opts?: {
-    bypassCache?: boolean;
     /**
      * Pre-read deadline of a write (#555); unreadable still fails open,
      * closed out by the gate before the POST
      */
     pre?: PreWriteReads | undefined;
   }): Promise<string | undefined> {
-    const key = `${this.credentials.simulated ? 'demo' : 'live'}:${this.credentialCacheId}`;
-    const now = Date.now();
-    if (!opts?.bypassCache) {
-      const hit = holdModeCache.get(key);
-      if (hit && hit.exp > now) return hit.mode;
-    }
+    const hit = holdModeCache.get(this.accountCacheKey);
+    if (hit && hit.exp > Date.now()) return hit.mode;
     try {
-      const settings = await this.get<
-        | (BitgetAccountSettings & {
-            holdMode?: string | null;
-          })
-        | null
-      >(ACCOUNT_SETTINGS_PATH, undefined, opts?.pre);
-      const mode = settings?.holdMode ?? undefined;
-      if (mode)
-        setBounded(holdModeCache, key, { exp: now + HOLD_MODE_TTL_MS, mode });
-      return mode;
+      const settings = await this.readSettings(opts?.pre);
+      return settings?.holdMode ?? undefined;
     } catch (err) {
       // A failed fetch doesn't block ordering: omit posSide and let the
       // exchange decide (correct in net mode; hedge mode rejects, with the
@@ -1378,7 +1517,12 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
       const current = posSide
         ? await this.leverageRow(ref, marginMode, pre).then(
             (row) => (row ? pickBitgetLeverageSides(row) : {}),
-            () => ({}) as { long?: number; short?: number },
+            (err: unknown): { long?: number; short?: number } => {
+              // Rate limited / out of time isn't "never set": filling the
+              // other side with this side's multiplier would change it
+              if (err instanceof PreWriteTimeoutError) throw err;
+              return {};
+            },
           )
         : {};
       body.longLeverage = String(
@@ -1396,6 +1540,9 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
       await this.post<unknown>('/api/v3/account/set-leverage', body, pre);
     } catch (err) {
       throw refineBitgetTradeError(err);
+    } finally {
+      // A settings read sent before this write must not answer a later reader
+      settingsInflight.delete(this.accountCacheKey);
     }
   }
 
@@ -1467,17 +1614,18 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
   /**
    * Read back instrument-level leverage (symbolConfigList of GET
    * /api/v3/account/settings).
-   * leverageRow uses the same endpoint as holdMode but by design **doesn't
-   * share its cache**: account mode staying put for a few minutes doesn't
-   * matter, but leverage is something the user may have just changed in the
-   * app, and this reads "what it is now". perSide likewise — it decides
-   * whether the panel shows "one leverage input" or "one each for long and
-   * short", and switching hedge mode to net in the exchange's own app/website
-   * and immediately coming back to open this panel is a real sequence of
-   * actions; a 5-minute holdMode cache would mislead the user on this read
-   * path, hence the explicit bypassCache — the order path
-   * (resolvePosSide/setLeverage) still uses the cache, where tolerating a few
+   * Always a live read, by design not the holdMode cache: leverage is
+   * something the user may have just changed in the app, and this reads "what
+   * it is now". perSide likewise — it decides whether the panel shows "one
+   * leverage input" or "one each for long and short", and switching hedge
+   * mode to net in the exchange's own app/website and immediately coming back
+   * to open this panel is a real sequence of actions. The order path
+   * (resolvePosSide/setLeverage) uses the cache, where tolerating a few
    * minutes' stale value to save a request is worth it.
+   *
+   * The account mode gate, the row and the position mode all come from **one**
+   * response (#2598): three requests per contract was what used up the
+   * endpoint's quota, and one response can't contradict itself.
    *
    * What comes back is the whole account's instrument settings table (one row
    * per pair), with no symbol filter parameter, so the whole table must be
@@ -1495,12 +1643,11 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
     ref: InstrumentRef,
     marginMode: 'cross' | 'isolated',
   ): Promise<PerpLeverageSetting> {
-    const row = await this.leverageRow(ref, marginMode);
-    // holdMode is fetched only once (the bypassCache call has already
-    // refreshed the cache), and both perSide and positionMode derive from it:
-    // if the account changed mode between two reads, the ack would contradict
-    // itself
-    const hold = await this.holdMode({ bypassCache: true });
+    const read = this.readSettings();
+    if ((await this.probeMode(read)) !== 'uta') throw utaRequired();
+    const settings = await read;
+    const row = bitgetLeverageRow(settings, ref, marginMode);
+    const hold = settings?.holdMode ?? undefined;
     const perSide = marginMode === 'isolated' && hold === 'hedge_mode';
     /*
      * Reduce-only: only meaningful in net mode, same criterion as the order
@@ -1610,7 +1757,7 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
    */
   private async leverageIsPerSide(
     marginMode: 'cross' | 'isolated',
-    opts?: { bypassCache?: boolean; pre?: PreWriteReads },
+    opts?: { pre?: PreWriteReads },
   ): Promise<boolean> {
     return (
       marginMode === 'isolated' && (await this.holdMode(opts)) === 'hedge_mode'
@@ -1627,22 +1774,7 @@ export class BitgetPrivateTradingClient implements PrivateTradingClient {
     pre?: PreWriteReads,
   ): Promise<BitgetSymbolConfig | undefined> {
     await this.ensureUta(pre);
-    const settings = await this.get<
-      | (BitgetAccountSettings & { symbolConfigList?: BitgetSymbolConfig[] })
-      | null
-    >(ACCOUNT_SETTINGS_PATH, undefined, pre);
-    // The same mapping as the write side (setLeverage): read with whatever
-    // category/symbol it writes with, or it becomes "goes in, can't be read
-    // back"
-    const category = perpSymbolToBitgetCategory(ref.symbol).toUpperCase();
-    const symbol = perpSymbolToBitget(ref.symbol).toUpperCase();
-    const want = marginMode === 'isolated' ? 'isolated' : 'crossed';
-    return (settings?.symbolConfigList ?? []).find(
-      (c) =>
-        (c.symbol ?? '').toUpperCase() === symbol &&
-        (c.category ?? '').toUpperCase() === category &&
-        (c.marginMode ?? '').toLowerCase() === want,
-    );
+    return bitgetLeverageRow(await this.readSettings(pre), ref, marginMode);
   }
 
   // ---------- Orders ----------
@@ -3091,12 +3223,69 @@ export function pickBitgetLeverageSides(row: BitgetSymbolConfig): {
   };
 }
 
+function utaRequired(): InvalidOrderError {
+  return new InvalidOrderError(
+    'bitget',
+    'ACCOUNT_MODE_UNSUPPORTED',
+    'bitget classic account: v3 trading requires UTA (unified account)',
+  );
+}
+
+function bitgetLeverageRow(
+  settings: BitgetAccountSettings | null,
+  ref: InstrumentRef,
+  marginMode: 'cross' | 'isolated',
+): BitgetSymbolConfig | undefined {
+  // The same mapping as the write side (setLeverage): read with whatever
+  // category/symbol it writes with, or it becomes "goes in, can't be read
+  // back"
+  const category = perpSymbolToBitgetCategory(ref.symbol).toUpperCase();
+  const symbol = perpSymbolToBitget(ref.symbol).toUpperCase();
+  const want = marginMode === 'isolated' ? 'isolated' : 'crossed';
+  return (settings?.symbolConfigList ?? []).find(
+    (c) =>
+      (c.symbol ?? '').toUpperCase() === symbol &&
+      (c.category ?? '').toUpperCase() === category &&
+      (c.marginMode ?? '').toLowerCase() === want,
+  );
+}
+
 /**
- * Position-mode cache (bucketed by key + environment); accounts rarely
- * switch modes, and a short TTL covers the switching window
+ * Account and position mode, by key + environment; accounts rarely switch
+ * either, and a short TTL covers the switching window. Refilled by every
+ * settings read (readSettings). `utaCache` holds only accounts known to be UTA
  */
+const ACCOUNT_MODE_TTL_MS = 5 * 60_000;
+const utaCache = new Map<string, { exp: number }>();
 const holdModeCache = new Map<string, { exp: number; mode: string }>();
-const HOLD_MODE_TTL_MS = 5 * 60_000;
+
+/** Settings reads under way, by the same key (readSettings) */
+const settingsInflight = new Map<
+  string,
+  { at: number; read: Promise<BitgetAccountSettings | null> }
+>();
+/** A read older than this is no longer joined: a new one is sent */
+const SETTINGS_JOIN_MS = 1_000;
+/** Limit of a read shared between clients: no caller's signal ends it */
+const SHARED_READ_TIMEOUT_MS = 8_000;
+
+/** Test hook: forget what earlier clients learned about their accounts */
+export function resetBitgetAccountCaches(): void {
+  utaCache.clear();
+  holdModeCache.clear();
+  settingsInflight.clear();
+  takerFeeTables.clear();
+}
+
+/**
+ * Taker rates of one account and category, `symbol → takerFeeRate` (#2598).
+ * Callers keep a rate for an hour; this only has to outlive a page load
+ */
+const takerFeeTables = new Map<
+  string,
+  { exp: number; rates: Promise<Map<string, string>> }
+>();
+const TAKER_FEE_TABLE_TTL_MS = 10 * 60_000;
 
 /** Instrument rule (step / min size) cache */
 interface BitgetInstMeta {

@@ -302,13 +302,21 @@ describe('shared deadline for pre-write reads (#555)', () => {
 
     test('Bitget placeConditionalOrder: UTA probe passes, other GETs black-holed', async () => {
       // The first settings call is the UTA probe (no answer → throws
-      // straight away, never reaching the instrument table); later settings
-      // calls are position mode (fail-open) — it's what hangs when the
-      // instrument table cache is warm
+      // straight away, never reaching the instrument table); the next one is
+      // position mode (fail-open) — it's what hangs when the instrument table
+      // cache is warm. So the probe's answer leaves `holdMode` out: with it,
+      // no second read is needed (#2598), nothing is left to hang on a warm
+      // cache, and the POST rightly goes out
       let settings = 0;
       const peer = httpPeer((_m, path) => {
         if (path === '/api/v3/account/settings' && settings++ === 0) {
-          return { body: BITGET_GET[path] };
+          return {
+            body: {
+              code: '00000',
+              msg: 'success',
+              data: { accountMode: 'unified' },
+            },
+          };
         }
         return 'hang';
       });

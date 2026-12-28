@@ -358,6 +358,48 @@ describe('switching', () => {
     expect(charts).toHaveLength(1);
     expect(page.body.queryByRole('list')).toBeNull();
   });
+
+  test('one another window has can’t be picked, the default one included, until it is free', async () => {
+    const browser = account();
+    const other = browser.window('other');
+    await other.open(B);
+    const third = browser.window('third');
+    await third.open(null);
+    const page = await open(browser.window('one'), `/markets?layout=${A}`);
+    await page.openMenu();
+    const row = (name: string) =>
+      page.body
+        .getAllByRole('listitem')
+        .map((li) => li.querySelector<HTMLButtonElement>('[aria-current]'))
+        .find((b) => b?.textContent?.startsWith(name)) as HTMLButtonElement;
+    const pickable = () =>
+      [t('markets-layout-default'), 'Alts', 'Macro'].filter(
+        (name) => !row(name).disabled,
+      );
+    expect(pickable()).toEqual(['Alts']);
+    fireEvent.click(row('Macro'));
+    await rest();
+    expect(page.location()).toBe(`/markets?layout=${A}`);
+    expect(charts).toHaveLength(1);
+    // Closed: can be picked with the menu still open, once that is noticed
+    await act(() => other.close());
+    await elapse(browser, 2000);
+    expect(pickable()).toEqual(['Alts', 'Macro']);
+    fireEvent.click(row('Macro'));
+    await rest();
+    expect(page.location()).toBe(`/markets?layout=${B}`);
+    expect(page.body.queryByText(t('markets-layout-readonly'))).toBeNull();
+  });
+
+  test('the one shown stays pickable though another window saves it: it only closes the menu', async () => {
+    const browser = account();
+    await browser.window('other').open(A);
+    const page = await open(browser.window('one'), `/markets?layout=${A}`);
+    await page.openMenu();
+    await page.click(`Alts ${t('markets-layout-in-use')}`);
+    expect(charts).toHaveLength(1);
+    expect(page.body.queryByRole('list')).toBeNull();
+  });
 });
 
 describe('the menu', () => {
