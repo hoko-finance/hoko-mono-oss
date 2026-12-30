@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { fireEvent, render } from '@testing-library/react';
+import { chartSheetPlacement } from '../lib/landscape';
 import { setupDom } from '../test/dom';
 import { ModalSheet, ModalSheetHost } from './modal-sheet';
 
@@ -77,6 +78,30 @@ describe('ModalSheetHost', () => {
     expect(document.body.textContent).toContain('in body');
     view.unmount();
   });
+});
+
+/**
+ * The full-page chart turning in and out of fake landscape must not animate:
+ * Vela measures its plot once, right after the switch, and a panel still
+ * turning gives it a sideways box (see chartSheetPlacement)
+ */
+describe('the full-page chart panel', () => {
+  for (const fake of [true, false])
+    test(`no CSS transition, slide-in kept (fake landscape: ${fake})`, () => {
+      const view = render(
+        <ModalSheet bare onClose={noop} className={chartSheetPlacement(fake)}>
+          chart
+        </ModalSheet>,
+      );
+      const panel = document.body.querySelector('.bg-card');
+      const classes = [...(panel?.classList ?? [])];
+      expect(classes.filter((c) => c.startsWith('transition'))).toEqual([
+        'transition-none',
+      ]);
+      expect(classes).toContain('animate-in');
+      expect(classes.some((c) => c.includes('rotate(-90deg)'))).toBe(fake);
+      view.unmount();
+    });
 });
 
 describe('dismissible (tap-label menus, 2026-11-13)', () => {

@@ -19,7 +19,7 @@ export interface TouchPick {
 export declare const LONG_PRESS_MS = 350;
 export declare const LONG_PRESS_SLOP_PX = 8;
 export interface TouchPickTracker {
-    down(id: number, x: number, y: number, t: number): void;
+    down(id: number, x: number, y: number, t: number, hovers?: boolean): void;
     move(id: number, x: number, y: number, t: number): void;
     crosshair(price: number | null, paneKind: 'price' | 'study' | null | undefined, t: number, time?: number | null): void;
     up(id: number, t: number): TouchPick | undefined;

@@ -647,8 +647,8 @@ export const perp = {
     en: 'Always show line buttons',
   },
   'perp-chart-entry-buttons-hint': {
-    zh: '开仓线的 TP / SL / ⇅、限价委托线的 TP / SL 不用悬停也显示',
-    en: 'Show TP / SL / ⇅ on the entry line and TP / SL on limit order lines without hovering',
+    zh: '开仓线的 TP / SL / ⇅、委托线的 TP / SL、止盈线的 +TP 不用悬停也显示；平板上打开后，手指也能按住拖出',
+    en: 'Show TP / SL / ⇅ on the entry line, TP / SL on order lines and +TP on take-profit lines without hovering. On a tablet, turn this on to drag them out with a finger',
   },
   // Plan order lines on the chart (#1048): drawn at the trigger price
   'perp-chart-plan': { zh: '计划', en: 'Plan' },
@@ -4817,8 +4817,8 @@ export const perp = {
   'perp-fvg-menu-remove': { zh: '移除 FVG 指标', en: 'Remove FVG Indicator' },
   'perp-fvg-labels': { zh: '显示周期标签', en: 'Show Timeframe Labels' },
   'perp-fvg-labels-tip': {
-    zh: '在价格轴前标出每个 FVG 的周期，例如「1W FVG」；关闭后全部不显示',
-    en: 'Names each gap’s timeframe in front of the price axis, e.g. “1W FVG”; off hides all of them',
+    zh: '在价格轴前标出每个 FVG 的周期，例如「1W FVG」，箭头朝上是上涨缺口、朝下是下跌缺口；关闭后标签全部不显示，缺口两端的涨跌色竖条仍在',
+    en: 'Names each gap’s timeframe in front of the price axis, e.g. “1W FVG”, with an up arrow for a bullish gap and a down arrow for a bearish one; off hides all labels, the up / down colored bars at each gap’s ends stay',
   },
   // Session breaks study (lib/vela/session-breaks.ts)
   'perp-sess-title': { zh: '交易时段分隔', en: 'Session Breaks' },
@@ -5649,6 +5649,7 @@ export const perp = {
     zh: '移除所有指标',
     en: 'Remove all indicators',
   },
+  'perp-chart-key-reset-view': { zh: '重置图表视图', en: 'Reset chart view' },
   'perp-chart-menu-chart-settings': { zh: '图表设置…', en: 'Chart settings…' },
   'perp-chart-menu-show-chart': { zh: '显示图表', en: 'Show chart' },
   'perp-chart-menu-hide-chart': { zh: '隐藏图表', en: 'Hide chart' },

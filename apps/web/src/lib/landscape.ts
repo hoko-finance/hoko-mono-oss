@@ -182,3 +182,23 @@ export function shouldExitOnPortrait(s: {
 }): boolean {
   return s.landscape && s.portrait && s.sawRealLandscape;
 }
+
+/**
+ * How the full-page chart's panel sits on the screen: filling it, or rotated
+ * a quarter turn for fake landscape.
+ *
+ * `transition-none` is load-bearing (2026-12-30). ModalSheet's `duration-200`
+ * is meant for its slide-in animation, but it also sets
+ * `transition-duration`, and `transition-property` defaults to `all`: leaving
+ * fake landscape switched the layout to portrait at once while the
+ * `transform` took another 200ms to turn back. Vela re-measures once, on the
+ * resize, with `getBoundingClientRect` — of a box still lying on its side —
+ * so its canvases stayed 457×375 in a 375×457 plot: no price axis, and a gap
+ * under the chart until the next resize. Entering goes through the same
+ * transition, so both placements turn it off.
+ */
+export function chartSheetPlacement(fake: boolean): string {
+  return fake
+    ? 'transition-none fixed top-0 left-0 origin-top-left pr-[env(safe-area-inset-top,0px)] pl-[env(safe-area-inset-bottom,0px)] [transform:rotate(-90deg)_translateX(-100%)]'
+    : 'transition-none absolute inset-0 h-auto w-auto pr-[env(safe-area-inset-right,0px)] pl-[env(safe-area-inset-left,0px)]';
+}

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useCloseOnBack } from '@/hooks/use-close-on-back';
 import { t } from '@/i18n';
 import {
+  chartSheetPlacement,
   enterLandscape,
   exitLandscape,
   fakeLandscape,
@@ -261,9 +262,7 @@ export function PerpChartSheet({
       // the price header and change row around the chart (#2099, index.css)
       className={cn(
         'hoko-no-touch-select max-h-none rounded-none border-0 md:max-h-none md:rounded-none',
-        fake
-          ? 'fixed top-0 left-0 origin-top-left pr-[env(safe-area-inset-top,0px)] pl-[env(safe-area-inset-bottom,0px)] [transform:rotate(-90deg)_translateX(-100%)]'
-          : 'absolute inset-0 h-auto w-auto pr-[env(safe-area-inset-right,0px)] pl-[env(safe-area-inset-left,0px)]',
+        chartSheetPlacement(fake),
       )}
       style={fake ? { width: viewport.h, height: viewport.w } : undefined}
     >

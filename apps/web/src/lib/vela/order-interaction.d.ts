@@ -77,6 +77,13 @@ export interface TouchPress {
     };
 }
 export declare function touchPressOf(hit: Hit, cb: Pick<OrderDragCallbacks, 'canGrab' | 'canPress' | 'buttonDrag'>): TouchPress | undefined;
+export declare function touchDragOutOf(hit: Hit, padded: {
+    key: string;
+    button: string;
+} | undefined, cb: Pick<OrderDragCallbacks, 'canGrab' | 'canPress' | 'buttonDrag'>): {
+    key: string;
+    button: string;
+} | undefined;
 export declare function isOrderLayerTouch(e: Event): boolean;
 export declare function attachOrderDrag(box: HTMLElement, key: string, cb: OrderDragCallbacks): () => void;
 export {};

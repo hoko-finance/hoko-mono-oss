@@ -168,7 +168,7 @@ import { ChartVisibility } from '@/lib/vela/chart-visibility';
 import { CursorButton } from '@/lib/vela/cursor-menu';
 import type { CursorSlot } from '@/lib/vela/cursor-mode';
 import { ensureContinuousDashes } from '@/lib/vela/dash-continuity';
-import { liftDialogHintTips } from '@/lib/vela/dialog-hint-tips';
+import { attachDefaultZoom } from '@/lib/vela/default-zoom';
 import { attachDpopTouchTips } from '@/lib/vela/dpop-touch-tips';
 import { DrawingContextMenu } from '@/lib/vela/drawing-context-menu';
 import {
@@ -249,6 +249,7 @@ import {
   createLedgerPaneFollower,
   persistPaneOrder,
 } from '@/lib/vela/pane-order';
+import { attachPenLongPress } from '@/lib/vela/pen-long-press';
 import { attachPenPress } from '@/lib/vela/pen-press';
 import { markPendingEdit } from '@/lib/vela/pending-edits';
 import {
@@ -1568,6 +1569,8 @@ export function MarketsChart(props: MarketsChartProps) {
       // Dashed / dotted lines restart their pattern at every bar on Vela's
       // WebGL renderer, so they looked solid (dash-continuity.ts)
       ensureContinuousDashes(c);
+      // Opens at, and resets to, readable candles (default-zoom.ts)
+      attachDefaultZoom(cell);
       // The user's candle colors, both ways with Vela's own dialog
       const colorSync = bindVelaCandleColors(c.renderer, commitChartColorEdit);
       colorSync.apply(latestColors.current);
@@ -2334,10 +2337,10 @@ export function MarketsChart(props: MarketsChartProps) {
         attachTouchDblclickGuard(box),
         attachTouchEditGuard(box),
         attachDpopTouchTips(box),
-        // A pen's tap on the view buttons
+        // A pen's tap on the buttons over the chart, and its long press
         attachPenPress(box),
+        attachPenLongPress(box, w),
         enhanceDrawingSettings(box),
-        liftDialogHintTips(box),
         foldIndicatorPicker(
           box,
           hiddenLibraryTitles({

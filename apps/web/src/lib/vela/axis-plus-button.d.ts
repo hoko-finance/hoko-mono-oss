@@ -2,6 +2,7 @@
 import { type OrderLayerGeometry } from './order-layer';
 import { type PickOrder, type PickSizeText, type PriceBand } from './pick-orders';
 import { type TouchPickSource } from './touch-pick';
+export declare const PEN_LINGER_MS = 4000;
 export declare function AxisPlusButton({ chartKey, refPrice, tick, sizeText, band, touchSource, onPick, onDrawHline, onAddAlert, geometryOf, orders, }: {
     chartKey: string;
     geometryOf?: (chartKey: string) => OrderLayerGeometry | undefined;

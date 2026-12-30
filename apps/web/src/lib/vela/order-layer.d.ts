@@ -55,6 +55,7 @@ export interface OrderLayerData {
         warning?: string;
         danger?: string;
         alert?: string;
+        muted?: string;
     };
 }
 export type OrderLineHit = GroupHit;

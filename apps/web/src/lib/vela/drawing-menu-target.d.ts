@@ -7,12 +7,13 @@ export declare function bandShown(showOn: readonly string[] | undefined, band: s
 export declare function toggleShowOn(showOn: readonly string[] | undefined, band: string): string[] | undefined;
 export declare const PRICE_AXIS_W = 60;
 export declare const TIME_AXIS_H = 26;
+export declare function scaleGutterOf(cell: HTMLElement): number;
 export declare function inChartBody(rect: {
     left: number;
     top: number;
     width: number;
     height: number;
-}, x: number, y: number): boolean;
+}, x: number, y: number, priceAxisW?: number): boolean;
 export interface DrawingMenuTarget {
     chart: Chart;
     cell: HTMLElement;

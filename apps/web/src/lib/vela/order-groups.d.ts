@@ -72,6 +72,13 @@ export declare function pickLabelHit(hits: readonly GroupHit[], x: number, y: nu
     labelH: number;
     padPx: number;
 }): string | undefined;
+export declare function pickButtonHit(hits: readonly GroupHit[], x: number, y: number, opts: {
+    labelH: number;
+    padPx: number;
+}): {
+    key: string;
+    button: string;
+} | undefined;
 export declare const TAP_SLOP_PX = 8;
 export declare const TAP_MAX_MS = 500;
 export declare function isTap(down: {

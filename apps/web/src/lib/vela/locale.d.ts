@@ -10,6 +10,7 @@ export declare function velaMessages(): {
     readonly 'widget.contextMenu.removeIndicators': string;
     readonly 'widget.contextMenu.settings': string;
     readonly 'workspace.keys.fullscreen': string;
+    readonly 'workspace.keys.resetView': string;
     readonly 'workspace.fullscreen.hint': string;
 };
 export declare function velaFormatters(locale?: string): Partial<VelaFormatters>;

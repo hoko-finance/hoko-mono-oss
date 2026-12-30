@@ -793,8 +793,8 @@ export function useChartTrading({
       openTpsl(tpslable(g), side);
     },
     // Dragged out of `TP` / `SL` (see lib/vela/order-tpsl.ts): a preview
-    // line while held, the dialog prefilled on a valid release. Desktop
-    // mouse only — a finger on these buttons still taps (tapPresses)
+    // line while held, the dialog prefilled on a valid release. A
+    // finger drags them too (a tablet); lifted in place it taps (tapPresses)
     buttonDrag: {
       can: (key, id) => {
         const g = groupOf(key);

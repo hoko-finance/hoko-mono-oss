@@ -91,7 +91,7 @@
         "@hoko/telemetry": "workspace:*",
         "@hoko/ui": "workspace:*",
         "@hookform/resolvers": "^5.4.0",
-        "@luxalgo/vela": "0.11.6",
+        "@luxalgo/vela": "0.11.10",
         "@privy-io/react-auth": "^3.35.1",
         "@tanstack/react-query": "^5.101.2",
         "@tiptap/core": "3.35.1",
@@ -818,9 +818,9 @@
 
     "@lit/reactive-element": ["@lit/reactive-element@2.1.2", "", { "dependencies": { "@lit-labs/ssr-dom-shim": "^1.5.0" } }, "sha512-pbCDiVMnne1lYUIaYNN5wrwQXDtHaYtg7YEFPeW+hws6U47WeFvISGUWekPGKWOP1ygrs0ef0o1VJMk1exos5A=="],
 
-    "@luxalgo/vela": ["@luxalgo/vela@0.11.6", "", { "dependencies": { "@luxalgo/vela-ui": "^0.4.7" } }, "sha512-w/KvP+IIFbCmPEHjp3XX+uiFFHI0HZfopfOcWUPevWdTmuZGm33wFmLUHnprGM3IKIYOEUYRuyNJnwHH/PEgVg=="],
+    "@luxalgo/vela": ["@luxalgo/vela@0.11.10", "", { "dependencies": { "@luxalgo/vela-ui": "^0.4.8" } }, "sha512-QefdNENCILdFNaWiylsYItYCYRb55LLd8xGUiSKXQhlymozXBqV8sv3gyr2+l2z+nXPwNB8WinxNoY1VXSkyvQ=="],
 
-    "@luxalgo/vela-ui": ["@luxalgo/vela-ui@0.4.7", "", { "dependencies": { "@zag-js/clipboard": "^1.47.0", "@zag-js/collapsible": "^1.47.0", "@zag-js/core": "^1.42.0", "@zag-js/dialog": "^1.42.0", "@zag-js/dom-query": "^1.42.0", "@zag-js/file-upload": "^1.47.0", "@zag-js/listbox": "^1.42.0", "@zag-js/menu": "^1.42.0", "@zag-js/number-input": "^1.42.0", "@zag-js/slider": "^1.42.0", "@zag-js/switch": "^1.42.0", "@zag-js/tabs": "^1.42.0", "@zag-js/toggle-group": "^1.42.0", "@zag-js/tooltip": "^1.42.0", "@zag-js/types": "^1.42.0", "@zag-js/vanilla": "^1.42.0" }, "peerDependencies": { "postcss-lit": "^1.4.1", "stylelint": "^18.0.0", "stylelint-config-recommended": "^19.0.0" }, "optionalPeers": ["postcss-lit", "stylelint", "stylelint-config-recommended"], "bin": { "vela-ui": "cli/index.mjs" } }, "sha512-nC5W1KK9jGAREG2b4TGRECTeBndd34PqQfpfZzDKcFqaavAMkZi5eBz0fbg3/tSk8stPyP6Sy/ViNQXdBiBoxg=="],
+    "@luxalgo/vela-ui": ["@luxalgo/vela-ui@0.4.8", "", { "dependencies": { "@zag-js/clipboard": "^1.47.0", "@zag-js/collapsible": "^1.47.0", "@zag-js/core": "^1.42.0", "@zag-js/dialog": "^1.42.0", "@zag-js/dom-query": "^1.42.0", "@zag-js/file-upload": "^1.47.0", "@zag-js/listbox": "^1.42.0", "@zag-js/menu": "^1.42.0", "@zag-js/number-input": "^1.42.0", "@zag-js/slider": "^1.42.0", "@zag-js/switch": "^1.42.0", "@zag-js/tabs": "^1.42.0", "@zag-js/toggle-group": "^1.42.0", "@zag-js/tooltip": "^1.42.0", "@zag-js/types": "^1.42.0", "@zag-js/vanilla": "^1.42.0" }, "peerDependencies": { "postcss-lit": "^1.4.1", "stylelint": "^18.0.0", "stylelint-config-recommended": "^19.0.0" }, "optionalPeers": ["postcss-lit", "stylelint", "stylelint-config-recommended"], "bin": { "vela-ui": "cli/index.mjs" } }, "sha512-IT3BQ/q72I9QneUba7zTPpfLRhhdY85LYIpETBE6vf3Sjybw1gY9KmsI6UT1MvUhFuNOyR4yZDciPESdaDjtAQ=="],
 
     "@marsidev/react-turnstile": ["@marsidev/react-turnstile@1.5.3", "", { "peerDependencies": { "react": "^17.0.2 || ^18.0.0 || ^19.0", "react-dom": "^17.0.2 || ^18.0.0 || ^19.0" } }, "sha512-8Dij2jiNGNczq1U4EKpO4do2XepcTPxSMc2ZzvHndO+gcp68tvMULm27z2P99rGkdB89hc3452NZeu2Rti4g6A=="],
 

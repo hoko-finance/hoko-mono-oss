@@ -894,6 +894,13 @@ div[style*="z-index: var(--vela-z-tooltip)"] {
   transform: rotate(180deg);
 }
 
+/* The legend's own buttons: a slip of a pen or finger while pressing one is
+   not a pan (pen-press.ts) */
+.vela-ind-ctl,
+.vela-ind-close {
+  touch-action: none;
+}
+
 /*
  * "Lock indicators" (lib/vela/indicator-lock.ts): the legend row keeps its
  * eye, loses ⚙ / move to pane / ×. Vela writes each button's display
@@ -1130,7 +1137,8 @@ div[style*="z-index: var(--vela-z-tooltip)"] {
 }
 
 /* The view buttons on the candles: a slip of a pen or finger while pressing
-   one is not a pan (iOS then cancels the press, pen-press.ts) */
+   one is not a pan (iOS then cancels the press, pen-press.ts). The legend's
+   have the same rule above */
 .vela-cc-btn,
 .vela-pc-btn {
   touch-action: none;

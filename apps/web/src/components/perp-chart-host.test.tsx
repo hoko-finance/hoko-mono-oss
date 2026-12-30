@@ -124,7 +124,7 @@ test('desktop break-even stop (#2541): on hover, says the price, opens the touch
   expect(c.dialog()).not.toBeNull();
 });
 
-test('price not past break-even: faint, the tooltip says why, a press opens nothing', () => {
+test('price not past break-even: disabled, the tooltip says why, a press opens nothing', () => {
   const c = mount('2001', '2002.4');
   c.hover();
   expect(c.button()?.muted).toBe(true);

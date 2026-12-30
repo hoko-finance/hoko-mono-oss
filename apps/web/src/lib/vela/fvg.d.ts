@@ -1,4 +1,5 @@
 // Hoko — generated declarations; the source is not public. Elastic License 2.0, see LICENSE at the repository root.
+import { type RendererLayerInstance } from '@luxalgo/vela/plugin';
 import type { Bar } from './study-math';
 export declare const FVG_TYPE = "hoko.fvg";
 export declare const FVG_TIMEFRAMES: readonly ['5m', '15m', '1H', '4H', '12H', '1D', '1W'];
@@ -82,4 +83,7 @@ export interface FvgStudySpots extends FvgSpots {
 }
 export declare function fvgSpotsIn(root: Element, clientX: number, clientY: number): FvgStudySpots[];
 export declare function textOn(color: string): string;
+export declare const sideBarX: (x: number) => number;
+export declare function labelLayer(): RendererLayerInstance;
+export declare function zoneLayer(): RendererLayerInstance;
 export declare function ensureFvgLayer(): void;

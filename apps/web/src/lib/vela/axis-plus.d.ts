@@ -8,6 +8,7 @@ export interface AxisRect {
     paneBottom: number;
 }
 export declare const AXIS_PLUS_HALF_PX = 8;
+export declare const PLUS_TOUCH_PAD_PX = 6;
 export declare const AXIS_PLUS_GAP_PX = 2;
 export interface PlusAvoidRow {
     labelY: number;
@@ -23,6 +24,7 @@ export interface PlusAvoidRow {
 export declare function crosshairPlusAt(r: AxisRect, clientX: number, clientY: number, avoid: {
     rows: readonly PlusAvoidRow[];
     labelH: number;
+    pad?: number;
 }): {
     x: number;
     y: number;
